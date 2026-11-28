@@ -235,7 +235,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('shifts')
   const [buyingPass, setBuyingPass] = useState(false)
 
-  // Estados do modal de pagamento (Pix direto na tela + aba Cartão)
+  // Estados do modal de pagamento (Pix + Cartão de Crédito e Débito)
   const [showPassModal, setShowPassModal] = useState(false)
   const [checkoutTab, setCheckoutTab] = useState('pix')
   const [pixCpfInput, setPixCpfInput] = useState('')
@@ -393,15 +393,20 @@ export default function App() {
     }
   }, [session])
 
-  // Monta o Payment Brick APENAS quando o usuário abre a aba Cartão
+  // Monta o Payment Brick na aba Cartão (Crédito e Débito) com seleção automática no onReady
   useEffect(() => {
     if (!showPassModal || checkoutTab !== 'card' || paymentFeedback) return
 
     let cancelled = false
+    let fallbackTimer = null
 
     async function mountCardBrick() {
       setBrickLoading(true)
       setCheckoutError('')
+
+      fallbackTimer = setTimeout(() => {
+        if (!cancelled) setBrickLoading(false)
+      }, 4500)
 
       try {
         const MercadoPagoClass = await loadMercadoPagoSdk()
@@ -455,12 +460,23 @@ export default function App() {
             },
             paymentMethods: {
               creditCard: 'all',
+              debitCard: 'all',
               maxInstallments: 1
             }
           },
           callbacks: {
             onReady: () => {
-              if (!cancelled) setBrickLoading(false)
+              if (fallbackTimer) clearTimeout(fallbackTimer)
+              if (cancelled) return
+              setBrickLoading(false)
+              // Seleciona automaticamente o primeiro método de cartão para evitar clique duplo
+              setTimeout(() => {
+                const containerEl = document.getElementById('turnlevel-mp-card-brick')
+                const firstRadio = containerEl?.querySelector('input[type="radio"]')
+                if (firstRadio && !firstRadio.checked) {
+                  firstRadio.click()
+                }
+              }, 120)
             },
             onSubmit: async ({ formData }) => {
               setCheckoutError('')
@@ -507,6 +523,7 @@ export default function App() {
               }
             },
             onError: (err) => {
+              if (fallbackTimer) clearTimeout(fallbackTimer)
               if (!cancelled) {
                 setBrickLoading(false)
                 setCheckoutError(err?.message || 'Erro ao carregar formulário do cartão.')
@@ -521,6 +538,7 @@ export default function App() {
           controller.unmount().catch((err) => console.error(err))
         }
       } catch (err) {
+        if (fallbackTimer) clearTimeout(fallbackTimer)
         if (!cancelled) {
           setBrickLoading(false)
           setCheckoutError(err?.message || 'Erro ao iniciar checkout do cartão.')
@@ -532,6 +550,7 @@ export default function App() {
 
     return () => {
       cancelled = true
+      if (fallbackTimer) clearTimeout(fallbackTimer)
       if (brickControllerRef.current?.unmount) {
         brickControllerRef.current.unmount().catch((err) => console.error(err))
         brickControllerRef.current = null
@@ -541,7 +560,6 @@ export default function App() {
 
   function handleOpenPassModal() {
     if (!session?.user?.id) return
-    // Fecha qualquer outro modal aberto antes de abrir o pagamento para evitar tela preta
     setSelectedShiftModal(null)
     setSelectedWorkerModal(null)
     setShowPushPromptModal(false)
@@ -573,7 +591,7 @@ export default function App() {
 
     const cleanCpf = (pixCpfInput || '').replace(/\D/g, '')
     if (cleanCpf.length !== 11) {
-      setCheckoutError('Digite os 11 números do seu CPF para gerar o QR Code Pix.')
+      setCheckoutError('Informe um CPF válido com 11 dígitos para gerar o Pix.')
       return
     }
 
@@ -582,7 +600,6 @@ export default function App() {
     setCheckoutInfo('')
 
     try {
-      // Salva o CPF no perfil se ainda não estava salvo
       if (!profile?.cpf && cleanCpf.length === 11) {
         await supabase
           .from('profiles')
@@ -614,7 +631,14 @@ export default function App() {
       }
 
       if (!data?.ok) {
-        setCheckoutError(data?.erro || 'Não foi possível gerar o QR Code Pix.')
+        const rawErr = String(data?.erro || '')
+        if (rawErr.toLowerCase().includes('unauthorized use of live credentials')) {
+          setCheckoutError(
+            'Sua conta do Mercado Pago ainda não liberou cobranças Pix em produção (Unauthorized use of live credentials). Verifique a ativação da conta e da chave Pix no painel do Mercado Pago ou pague com Cartão.'
+          )
+        } else {
+          setCheckoutError(rawErr || 'Não foi possível gerar o Pix.')
+        }
         return
       }
 
@@ -655,7 +679,7 @@ export default function App() {
       setTimeout(() => setCopiedPix(false), 3000)
     } catch (err) {
       console.error('Erro ao copiar código Pix:', err)
-      setCheckoutInfo('Selecione e copie o código Pix exibido na caixa acima.')
+      setCheckoutInfo('Toque no campo do código Pix para selecionar e copiar.')
     }
   }
 
@@ -696,7 +720,7 @@ export default function App() {
           paymentId: paymentFeedback?.paymentId
         })
       } else {
-        setCheckoutInfo('Pagamento ainda aguardando confirmação do banco. Assim que pagar o Pix, toque novamente aqui.')
+        setCheckoutInfo('Pagamento ainda pendente. Assim que o banco confirmar o Pix, toque em verificar novamente.')
       }
     } catch (err) {
       setBuyingPass(false)
@@ -1499,7 +1523,7 @@ export default function App() {
           type="button"
           disabled={buyingPass}
           onClick={handleOpenPassModal}
-          className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-4 py-3 rounded-xl transition shrink-0 shadow-[0_0_20px_rgba(163,230,53,0.25)]"
+          className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-4 py-3 rounded-xl transition shrink-0"
         >
           Ativar Passe 7 Dias — R$ 9,47
         </button>
@@ -1516,7 +1540,7 @@ export default function App() {
         onClick={handleClosePassModal}
       >
         <div
-          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-[0_0_40px_rgba(163,230,53,0.12)]"
+          className="bg-[#111111] border border-lime-400/40 text-white rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex justify-between items-start gap-3 border-b border-neutral-800 pb-3.5">
@@ -1530,8 +1554,8 @@ export default function App() {
                   R$ {formatCurrencyBRL(PASS_AMOUNT)}
                 </span>
               </div>
-              <p className="text-[11px] text-neutral-400 mt-1">
-                Liberação imediata para se candidatar durante 7 dias.
+              <p className="text-[11px] text-neutral-400 mt-1.5">
+                Válido por 7 dias • Candidaturas ilimitadas • Sem recorrência automática
               </p>
             </div>
             <button
@@ -1549,33 +1573,33 @@ export default function App() {
               <div className="w-12 h-12 rounded-2xl bg-lime-400 text-black font-black text-lg flex items-center justify-center mx-auto">
                 ✓
               </div>
-              <h3 className="text-base font-extrabold text-white">Pagamento Aprovado!</h3>
+              <h3 className="text-base font-extrabold text-white">Passe de 7 Dias Ativado</h3>
               <p className="text-xs text-neutral-300 leading-relaxed">
-                Seu <strong className="text-lime-400">Passe de 7 Dias</strong> já está ativo. Você já pode se candidatar a turnos e vagas no TurnLevel.
+                Seu pagamento foi confirmado. Você já pode se candidatar a turnos e vagas no TurnLevel.
               </p>
               <button
                 type="button"
                 onClick={handleClosePassModal}
                 className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
               >
-                Continuar no TurnLevel →
+                Ver oportunidades →
               </button>
             </div>
           ) : paymentFeedback?.type === 'pix' ? (
             <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400/15 text-lime-400 border border-lime-400/30 px-2.5 py-0.5 rounded-full">
-                  Pix Pronto na Tela
+                  Aguardando Pagamento Pix
                 </span>
                 <span className="text-xs font-black text-white">R$ {formatCurrencyBRL(PASS_AMOUNT)}</span>
               </div>
 
               <p className="text-xs text-neutral-300 leading-relaxed">
-                Escaneie o <strong className="text-white">QR Code</strong> abaixo ou copie o <strong className="text-lime-400">código Pix Copia e Cola</strong> para pagar no app do seu banco.
+                Escaneie o QR Code ou copie o código Pix abaixo para concluir no aplicativo do seu banco.
               </p>
 
               {paymentFeedback.qrCodeBase64 && (
-                <div className="flex justify-center bg-white p-3 rounded-2xl w-fit mx-auto shadow-md">
+                <div className="flex justify-center bg-white p-3 rounded-2xl w-fit mx-auto">
                   <img
                     src={`data:image/png;base64,${paymentFeedback.qrCodeBase64}`}
                     alt="QR Code Pix"
@@ -1587,7 +1611,7 @@ export default function App() {
               {paymentFeedback.qrCode && (
                 <div className="space-y-2">
                   <label className="block text-[11px] text-neutral-400 font-semibold">
-                    Link / Código Pix (Copia e Cola)
+                    Código Pix Copia e Cola
                   </label>
                   <input
                     type="text"
@@ -1601,7 +1625,7 @@ export default function App() {
                     onClick={() => handleCopyPixCode(paymentFeedback.qrCode)}
                     className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3 rounded-xl transition"
                   >
-                    {copiedPix ? '✓ Código Pix Copiado!' : 'Copiar Código Pix'}
+                    {copiedPix ? '✓ Código copiado' : 'Copiar código Pix'}
                   </button>
                 </div>
               )}
@@ -1636,7 +1660,7 @@ export default function App() {
                   onClick={handleCheckPassStatusAfterPix}
                   className="w-2/3 bg-neutral-900 hover:bg-neutral-800 border border-lime-400/50 text-lime-400 font-extrabold text-xs py-3 rounded-xl transition"
                 >
-                  {buyingPass ? 'Verificando...' : 'Já paguei, verificar passe'}
+                  {buyingPass ? 'Verificando...' : 'Já paguei, verificar'}
                 </button>
               </div>
             </div>
@@ -1655,7 +1679,7 @@ export default function App() {
                       : 'text-neutral-400 hover:text-white'
                   }`}
                 >
-                  Pix (Na Tela)
+                  Pix
                 </button>
                 <button
                   type="button"
@@ -1669,21 +1693,21 @@ export default function App() {
                       : 'text-neutral-400 hover:text-white'
                   }`}
                 >
-                  Cartão de Crédito
+                  Crédito ou Débito
                 </button>
               </div>
 
               {checkoutTab === 'pix' ? (
                 <form onSubmit={handleGeneratePixPayment} className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-3.5">
                   <div className="space-y-1">
-                    <p className="text-xs font-extrabold text-white">Gerar QR Code Pix instantâneo</p>
+                    <p className="text-xs font-extrabold text-white">Pague com Pix</p>
                     <p className="text-[11px] text-neutral-400 leading-relaxed">
-                      O QR Code e o link Copia e Cola aparecem aqui na tela na hora, sem precisar abrir e-mail.
+                      Gere o QR Code ou copie o código para pagar no aplicativo do seu banco.
                     </p>
                   </div>
 
                   <div>
-                    <label className="block text-xs text-neutral-400 mb-1">CPF do Pagador (exigido pelo Banco Central)</label>
+                    <label className="block text-xs text-neutral-400 mb-1">CPF do pagador</label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -1701,17 +1725,20 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={buyingPass}
-                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition shadow-[0_0_20px_rgba(163,230,53,0.25)]"
+                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
                   >
-                    {buyingPass ? 'Gerando QR Code Pix...' : 'Gerar QR Code Pix — R$ 9,47'}
+                    {buyingPass ? 'Gerando Pix...' : 'Gerar Pix — R$ 9,47'}
                   </button>
                 </form>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
+                  <p className="text-[11px] text-neutral-400">
+                    Aceita cartão de crédito e débito processados com segurança pelo Mercado Pago.
+                  </p>
                   {brickLoading && (
-                    <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-6 text-center space-y-2">
-                      <p className="text-xs font-bold text-lime-400">Carregando formulário do cartão...</p>
-                      <p className="text-[11px] text-neutral-400">Ambiente seguro Mercado Pago.</p>
+                    <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-5 text-center space-y-1.5">
+                      <p className="text-xs font-bold text-lime-400">Carregando opções de cartão...</p>
+                      <p className="text-[11px] text-neutral-400">Crédito e débito em ambiente seguro.</p>
                     </div>
                   )}
                   <div id="turnlevel-mp-card-brick" />
@@ -1719,7 +1746,7 @@ export default function App() {
               )}
 
               {checkoutError && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-300 text-xs p-3 rounded-xl">
+                <div className="bg-red-500/10 border border-red-500/30 text-red-300 text-xs p-3 rounded-xl leading-relaxed">
                   {checkoutError}
                 </div>
               )}
@@ -1739,7 +1766,7 @@ export default function App() {
         onClick={() => setShowPushPromptModal(false)}
       >
         <div
-          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-6 space-y-4"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex justify-between items-start gap-2">
@@ -1786,7 +1813,7 @@ export default function App() {
                 await handleActivatePushNotifications()
                 setShowInstallGuide(true)
               }}
-              className="w-2/3 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition shadow-[0_0_20px_rgba(163,230,53,0.25)]"
+              className="w-2/3 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
             >
               {pushLoading ? 'Ativando...' : '🔔 Ativar Notificações'}
             </button>
@@ -1804,7 +1831,7 @@ export default function App() {
         onClick={() => setShowInstallGuide(false)}
       >
         <div
-          className="bg-[#111111] border border-lime-400/40 text-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl"
+          className="bg-[#111111] border border-lime-400/40 text-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex justify-between items-start gap-2 border-b border-neutral-800 pb-3">
@@ -1886,7 +1913,7 @@ export default function App() {
         onClick={() => setLegalModal(null)}
       >
         <div
-          className="bg-[#111111] border border-neutral-800 text-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl"
+          className="bg-[#111111] border border-neutral-800 text-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex justify-between items-center border-b border-neutral-800 pb-3">
@@ -1948,23 +1975,13 @@ export default function App() {
             0%, 100% { transform: translateY(0px) rotate(0deg); }
             50% { transform: translateY(-7px) rotate(2deg); }
           }
-          @keyframes liquidBlob {
-            0%, 100% { transform: translate(0px, 0px) scale(1); border-radius: 60% 40% 30% 70% / 60% 30% 70% 40%; }
-            33% { transform: translate(25px, -30px) scale(1.1); border-radius: 30% 60% 70% 40% / 50% 60% 30% 60%; }
-            66% { transform: translate(-20px, 20px) scale(0.95); border-radius: 50% 60% 30% 60% / 30% 40% 70% 60%; }
-          }
           @keyframes marqueeScroll {
             0% { transform: translateX(0%); }
             100% { transform: translateX(-50%); }
           }
           .animate-float { animation: floatSlow 3.5s ease-in-out infinite; }
-          .animate-liquid { animation: liquidBlob 10s ease-in-out infinite; }
-          .animate-liquid-delay { animation: liquidBlob 13s ease-in-out infinite reverse; }
           .animate-marquee { display: flex; width: max-content; animation: marqueeScroll 18s linear infinite; }
         `}</style>
-
-        <div className="pointer-events-none absolute -top-24 -left-24 w-80 h-80 bg-lime-400/15 blur-3xl animate-liquid" />
-        <div className="pointer-events-none absolute top-1/2 -right-28 w-96 h-96 bg-lime-400/10 blur-3xl animate-liquid-delay" />
 
         <div className="max-w-md w-full mx-auto space-y-5 pt-3 relative z-10">
           <div className="text-center space-y-2">
@@ -1976,7 +1993,7 @@ export default function App() {
 
           {authView === 'welcome' && (
             <div className="space-y-4">
-              <div className="overflow-hidden rounded-full bg-[#111111]/90 border border-neutral-800/80 py-2 px-1">
+              <div className="overflow-hidden rounded-full bg-[#111111] border border-neutral-800/80 py-2 px-1">
                 <div className="animate-marquee gap-6 text-[11px] font-bold text-neutral-300">
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Cadastro 100% Gratuito</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Turnos & Vagas Fixas</span>
@@ -1989,7 +2006,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="bg-[#111111]/90 backdrop-blur-md border border-neutral-800 rounded-3xl p-5 shadow-2xl space-y-4">
+              <div className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 space-y-4">
                 <div className="space-y-1.5">
                   <div className="inline-flex items-center gap-1.5 bg-lime-400/15 text-lime-400 border border-lime-400/30 px-3 py-1 rounded-full">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider">Cadastro 100% Gratuito</span>
@@ -2005,7 +2022,7 @@ export default function App() {
                 <div className="grid gap-3">
                   <button
                     onClick={() => { setRole('worker'); setAuthView('signup'); setSignupStep(1); setAuthError('') }}
-                    className="w-full bg-[#050505] hover:bg-neutral-900 border border-neutral-800 hover:border-lime-400 p-4 rounded-2xl text-left transition-all duration-300 group flex items-center justify-between hover:shadow-[0_0_20px_rgba(163,230,53,0.15)]"
+                    className="w-full bg-[#050505] hover:bg-neutral-900 border border-neutral-800 hover:border-lime-400 p-4 rounded-2xl text-left transition-all duration-300 group flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3.5">
                       <div className="w-11 h-11 rounded-xl bg-lime-400 text-black flex items-center justify-center font-extrabold group-hover:scale-105 transition-transform">
@@ -2024,7 +2041,7 @@ export default function App() {
 
                   <button
                     onClick={() => { setRole('company'); setAuthView('signup'); setSignupStep(1); setAuthError('') }}
-                    className="w-full bg-[#050505] hover:bg-neutral-900 border border-neutral-800 hover:border-lime-400 p-4 rounded-2xl text-left transition-all duration-300 group flex items-center justify-between hover:shadow-[0_0_20px_rgba(163,230,53,0.15)]"
+                    className="w-full bg-[#050505] hover:bg-neutral-900 border border-neutral-800 hover:border-lime-400 p-4 rounded-2xl text-left transition-all duration-300 group flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3.5">
                       <div className="w-11 h-11 rounded-xl bg-white text-black flex items-center justify-center font-extrabold group-hover:scale-105 transition-transform">
@@ -2052,7 +2069,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="bg-[#111111]/85 backdrop-blur-sm border border-neutral-800/90 rounded-3xl p-5 space-y-3">
+              <div className="bg-[#111111] border border-neutral-800/90 rounded-3xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-extrabold uppercase tracking-wider text-neutral-300">Como funciona na prática</h2>
                   <div className="flex bg-[#050505] p-1 rounded-xl border border-neutral-800">
@@ -2109,7 +2126,7 @@ export default function App() {
           )}
 
           {authView === 'verify_email' && (
-            <div className="bg-[#111111]/95 backdrop-blur-md border border-lime-400/40 rounded-3xl p-6 shadow-2xl text-center space-y-4">
+            <div className="bg-[#111111] border border-lime-400/40 rounded-3xl p-6 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-lime-400/15 border border-lime-400 text-lime-400 flex items-center justify-center mx-auto text-sm font-extrabold">
                 OK
               </div>
@@ -2128,7 +2145,7 @@ export default function App() {
           )}
 
           {authView === 'login' && (
-            <div className="bg-[#111111]/95 backdrop-blur-md border border-neutral-800 rounded-3xl p-6 shadow-2xl">
+            <div className="bg-[#111111] border border-neutral-800 rounded-3xl p-6">
               <form onSubmit={handleLogin} className="space-y-4">
                 <div className="flex justify-between items-center mb-2">
                   <h2 className="text-lg font-bold text-white">Entrar na conta</h2>
@@ -2155,7 +2172,7 @@ export default function App() {
                 {authError && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 p-3 rounded-xl">{authError}</p>}
                 {resetMessage && <p className="text-xs text-lime-400 bg-lime-400/10 border border-lime-400/30 p-3 rounded-xl">{resetMessage}</p>}
 
-                <button type="submit" disabled={authLoading} className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition shadow-[0_0_20px_rgba(163,230,53,0.25)]">
+                <button type="submit" disabled={authLoading} className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition">
                   {authLoading ? 'A entrar...' : 'Entrar'}
                 </button>
 
@@ -2167,7 +2184,7 @@ export default function App() {
           )}
 
           {authView === 'signup' && (
-            <div className="bg-[#111111]/95 backdrop-blur-md border border-neutral-800 rounded-3xl p-6 shadow-2xl">
+            <div className="bg-[#111111] border border-neutral-800 rounded-3xl p-6">
               <div className="flex items-center justify-between mb-5">
                 <div>
                   <h2 className="text-base font-bold text-white">Cadastro Grátis ({role === 'company' ? 'Empresa' : 'Trabalhador'})</h2>
@@ -2210,7 +2227,7 @@ export default function App() {
                   <div className="flex items-center gap-4 bg-[#050505] p-4 rounded-2xl border border-neutral-800">
                     <div className="relative group cursor-pointer">
                       {avatarPreview ? (
-                        <img src={avatarPreview} alt="Preview" className="w-14 h-14 rounded-full object-cover border-2 border-lime-400 shadow-md" />
+                        <img src={avatarPreview} alt="Preview" className="w-14 h-14 rounded-full object-cover border-2 border-lime-400" />
                       ) : (
                         <div className="w-14 h-14 rounded-full bg-neutral-800 flex items-center justify-center text-xs text-neutral-400 border border-neutral-700 font-bold">Foto</div>
                       )}
@@ -2339,7 +2356,7 @@ export default function App() {
 
                   <div className="flex gap-2 pt-2">
                     <button type="button" onClick={() => setSignupStep(2)} className="w-1/3 bg-neutral-800 text-neutral-300 text-sm py-3 rounded-xl">← Voltar</button>
-                    <button type="submit" disabled={authLoading} className="w-2/3 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3 rounded-xl shadow-lg">
+                    <button type="submit" disabled={authLoading} className="w-2/3 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3 rounded-xl">
                       {authLoading ? 'A concluir...' : 'Concluir Cadastro ✓'}
                     </button>
                   </div>
@@ -2368,7 +2385,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#050505] text-white pb-24">
-      <header className="bg-[#050505]/90 backdrop-blur-md border-b border-neutral-900 sticky top-0 z-10 px-4 py-3.5">
+      <header className="bg-[#050505] border-b border-neutral-900 sticky top-0 z-10 px-4 py-3.5">
         <div className="max-w-4xl mx-auto flex justify-between items-center gap-2">
           <TurnLevelLogo size="md" />
 
@@ -2471,7 +2488,7 @@ export default function App() {
                           onClick={() => setPublishType('shift')}
                           className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${
                             publishType === 'shift'
-                              ? 'bg-lime-400 text-black shadow-sm'
+                              ? 'bg-lime-400 text-black'
                               : 'text-neutral-400 hover:text-white'
                           }`}
                         >
@@ -2482,7 +2499,7 @@ export default function App() {
                           onClick={() => setPublishType('job')}
                           className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${
                             publishType === 'job'
-                              ? 'bg-lime-400 text-black shadow-sm'
+                              ? 'bg-lime-400 text-black'
                               : 'text-neutral-400 hover:text-white'
                           }`}
                         >
@@ -2674,7 +2691,7 @@ export default function App() {
                         />
                       </div>
 
-                      <button type="submit" className="sm:col-span-2 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition shadow-[0_0_20px_rgba(163,230,53,0.2)]">
+                      <button type="submit" className="sm:col-span-2 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition">
                         {publishType === 'job' ? '+ Publicar Vaga de Trabalho' : '+ Publicar Turno Agora'}
                       </button>
                     </form>
@@ -2817,7 +2834,7 @@ export default function App() {
                                 ) : hasActivePass ? (
                                   <button
                                     onClick={() => setSelectedShiftModal(shift)}
-                                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-2xl transition shadow-sm"
+                                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-2xl transition"
                                   >
                                     {itemIsJob ? 'Ver Vaga e Candidatar' : 'Ver Detalhes e Candidatar'}
                                   </button>
@@ -2825,7 +2842,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={handleOpenPassModal}
-                                    className="w-full bg-black hover:bg-neutral-800 text-lime-400 font-extrabold text-xs py-3.5 rounded-2xl transition shadow-sm"
+                                    className="w-full bg-black hover:bg-neutral-800 text-lime-400 font-extrabold text-xs py-3.5 rounded-2xl transition"
                                   >
                                     Ativar Passe 7 Dias — R$ 9,47
                                   </button>
@@ -2938,7 +2955,7 @@ export default function App() {
                                   href={`https://wa.me/${workerPhone}?text=Olá%20${encodeURIComponent(app.worker?.full_name || '')},%20sua%20candidatura%20para%20${encodeURIComponent(app.shift?.title || '')}%20foi%20aceita%20no%20TurnLevel.%20Vamos%20alinhar%20os%20detalhes?`}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center justify-center gap-2 w-full bg-lime-400 hover:bg-lime-300 text-black text-xs font-extrabold py-3 rounded-2xl transition shadow-sm"
+                                  className="flex items-center justify-center gap-2 w-full bg-lime-400 hover:bg-lime-300 text-black text-xs font-extrabold py-3 rounded-2xl transition"
                                 >
                                   Chamar Trabalhador no WhatsApp
                                 </a>
@@ -2947,7 +2964,7 @@ export default function App() {
                                   href={`https://wa.me/${companyPhone}?text=Olá,%20fui%20aceito(a)%20para%20${encodeURIComponent(app.shift?.title || '')}%20pela%20empresa%20${encodeURIComponent(app.shift?.company?.full_name || '')}%20no%20TurnLevel.`}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center justify-center gap-2 w-full bg-lime-400 hover:bg-lime-300 text-black text-xs font-extrabold py-3 rounded-2xl transition shadow-sm"
+                                  className="flex items-center justify-center gap-2 w-full bg-lime-400 hover:bg-lime-300 text-black text-xs font-extrabold py-3 rounded-2xl transition"
                                 >
                                   Falar com a Empresa no WhatsApp
                                 </a>
@@ -3044,7 +3061,7 @@ export default function App() {
                       type="button"
                       onClick={handleActivatePushNotifications}
                       disabled={pushLoading}
-                      className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition shadow-[0_0_20px_rgba(163,230,53,0.2)]"
+                      className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
                     >
                       {pushLoading ? 'Ativando notificações...' : '🔔 Ativar Notificações'}
                     </button>
@@ -3092,7 +3109,7 @@ export default function App() {
                     <div className="flex items-center gap-4 bg-[#050505] p-4 rounded-2xl border border-neutral-800">
                       <div className="relative group cursor-pointer">
                         {avatarPreview ? (
-                          <img src={avatarPreview} alt="Avatar" className="w-16 h-16 rounded-full object-cover border-2 border-lime-400 shadow-md" />
+                          <img src={avatarPreview} alt="Avatar" className="w-16 h-16 rounded-full object-cover border-2 border-lime-400" />
                         ) : (
                           <div className="w-16 h-16 rounded-full bg-neutral-800 flex items-center justify-center text-xs text-neutral-400 border border-neutral-700 font-bold">Foto</div>
                         )}
@@ -3199,7 +3216,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <button type="submit" disabled={authLoading} className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition shadow-[0_0_20px_rgba(163,230,53,0.2)]">
+                    <button type="submit" disabled={authLoading} className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition">
                       {authLoading ? 'A guardar...' : 'Salvar Alterações'}
                     </button>
                   </form>
@@ -3418,7 +3435,7 @@ export default function App() {
             onClick={() => setEditingShift(null)}
           >
             <div
-              className="bg-[#111111] border border-neutral-800 text-white rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl"
+              className="bg-[#111111] border border-neutral-800 text-white rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex justify-between items-center border-b border-neutral-800 pb-3">
@@ -3727,29 +3744,29 @@ export default function App() {
       {renderInstallGuideModal()}
       {renderLegalModal()}
 
-      <nav className="fixed bottom-0 inset-x-0 bg-[#050505]/95 backdrop-blur-md border-t border-neutral-900 px-3 py-2.5 z-20">
+      <nav className="fixed bottom-0 inset-x-0 bg-[#050505] border-t border-neutral-900 px-3 py-2.5 z-20">
         <div className="max-w-lg mx-auto grid grid-cols-4 gap-1.5">
           <button
             onClick={() => { setActiveTab('shifts'); setPublishType('shift') }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'shifts' ? 'bg-lime-400 text-black shadow-[0_0_15px_rgba(163,230,53,0.25)]' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'shifts' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
           >
             Turnos
           </button>
           <button
             onClick={() => { setActiveTab('jobs'); setPublishType('job') }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'jobs' ? 'bg-lime-400 text-black shadow-[0_0_15px_rgba(163,230,53,0.25)]' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'jobs' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
           >
             Vagas
           </button>
           <button
             onClick={() => { setActiveTab('applications'); fetchApplications(profile); fetchAllReviews() }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'applications' ? 'bg-lime-400 text-black shadow-[0_0_15px_rgba(163,230,53,0.25)]' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'applications' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
           >
             {activeRole === 'company' ? 'Candidatos' : 'Candidaturas'}
           </button>
           <button
             onClick={() => { setActiveTab('profile'); fetchAllReviews() }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'profile' ? 'bg-lime-400 text-black shadow-[0_0_15px_rgba(163,230,53,0.25)]' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'profile' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
           >
             Perfil
           </button>
