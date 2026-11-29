@@ -4,7 +4,9 @@ import { supabase } from './supabaseClient'
 const VAPID_PUBLIC_KEY =
   'BKVSS2H3oGVbJKXVePdGR8R6pB_oTDV-XkP14Q_OnTVh5UU01G_e_9RcFXnDBDQP1o-ev29WksUG5wOJSN2PMxQ'
 
-const MP_PUBLIC_KEY = 'APP_USR-74337540-492c-428d-8723-3d07a6935197'
+const MP_PUBLIC_KEY =
+  import.meta.env.VITE_MP_PUBLIC_KEY ||
+  'APP_USR-fe6d10cd-f933-445c-93c8-ab44ee8ade6c'
 const PASS_AMOUNT = 9.47
 
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
@@ -18,7 +20,9 @@ function loadMercadoPagoSdk() {
     const existingScript = document.querySelector('script[data-mp-sdk="true"]')
     if (existingScript) {
       existingScript.addEventListener('load', () => resolve(window.MercadoPago))
-      existingScript.addEventListener('error', () => reject(new Error('Falha ao carregar SDK do Mercado Pago.')))
+      existingScript.addEventListener('error', () =>
+        reject(new Error('Falha ao carregar SDK do Mercado Pago.'))
+      )
       return
     }
     const script = document.createElement('script')
@@ -29,7 +33,8 @@ function loadMercadoPagoSdk() {
       if (window.MercadoPago) resolve(window.MercadoPago)
       else reject(new Error('SDK do Mercado Pago indisponível.'))
     }
-    script.onerror = () => reject(new Error('Não foi possível carregar o script do Mercado Pago.'))
+    script.onerror = () =>
+      reject(new Error('Não foi possível carregar o script do Mercado Pago.'))
     document.body.appendChild(script)
   })
 }
@@ -199,7 +204,10 @@ function TurnLevelLogo({ size = 'md', animated = false }) {
       <div className="relative flex items-center justify-center">
         {animated && (
           <>
-            <span className="absolute inset-0 rounded-2xl bg-lime-400/40 animate-ping" style={{ animationDuration: '3s' }} />
+            <span
+              className="absolute inset-0 rounded-2xl bg-lime-400/40 animate-ping"
+              style={{ animationDuration: '3s' }}
+            />
             <span className="absolute -inset-2 rounded-2xl border border-lime-400/30 animate-pulse" />
           </>
         )}
@@ -228,7 +236,7 @@ function TurnLevelLogo({ size = 'md', animated = false }) {
   )
 }
 
-export default function App() {
+function TurnLevelApp() {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loadingProfile, setLoadingProfile] = useState(false)
@@ -393,7 +401,7 @@ export default function App() {
     }
   }, [session])
 
-  // Monta o Payment Brick na aba Cartão (Crédito e Débito) com seleção automática no onReady
+  // Monta o Payment Brick na aba Cartão (Crédito e Débito) com proteção contra tela preta
   useEffect(() => {
     if (!showPassModal || checkoutTab !== 'card' || paymentFeedback) return
 
@@ -405,22 +413,32 @@ export default function App() {
       setCheckoutError('')
 
       fallbackTimer = setTimeout(() => {
-        if (!cancelled) setBrickLoading(false)
-      }, 4500)
+        if (!cancelled) {
+          setBrickLoading(false)
+          setCheckoutError(
+            'O formulário do cartão demorou para responder. Verifique sua chave pública do Mercado Pago ou tente novamente.'
+          )
+        }
+      }, 6000)
 
       try {
         const MercadoPagoClass = await loadMercadoPagoSdk()
         if (cancelled) return
 
         const container = document.getElementById('turnlevel-mp-card-brick')
-        if (!container) return
+        if (!container) {
+          if (fallbackTimer) clearTimeout(fallbackTimer)
+          setBrickLoading(false)
+          return
+        }
+
         container.innerHTML = ''
 
         if (brickControllerRef.current?.unmount) {
           try {
             await brickControllerRef.current.unmount()
           } catch (err) {
-            console.error(err)
+            console.error('Erro ao desmontar Brick anterior:', err)
           }
           brickControllerRef.current = null
         }
@@ -461,6 +479,9 @@ export default function App() {
             paymentMethods: {
               creditCard: 'all',
               debitCard: 'all',
+              types: {
+                included: ['credit_card', 'debit_card']
+              },
               maxInstallments: 1
             }
           },
@@ -469,7 +490,7 @@ export default function App() {
               if (fallbackTimer) clearTimeout(fallbackTimer)
               if (cancelled) return
               setBrickLoading(false)
-              // Seleciona automaticamente o primeiro método de cartão para evitar clique duplo
+              setCheckoutError('')
               setTimeout(() => {
                 const containerEl = document.getElementById('turnlevel-mp-card-brick')
                 const firstRadio = containerEl?.querySelector('input[type="radio"]')
@@ -515,7 +536,9 @@ export default function App() {
                     paymentId: data.payment_id
                   })
                 } else {
-                  setCheckoutError(`Status do pagamento: ${data.status}. Tente novamente ou use o Pix.`)
+                  setCheckoutError(
+                    `Status do pagamento: ${data.status}. Tente novamente ou use o Pix.`
+                  )
                 }
               } catch (err) {
                 setBuyingPass(false)
@@ -653,7 +676,9 @@ export default function App() {
       }
 
       if (!data.qr_code && !data.qr_code_base64) {
-        setCheckoutError('O Mercado Pago não retornou o QR Code Pix. Verifique a chave Pix cadastrada na conta Mercado Pago.')
+        setCheckoutError(
+          'O Mercado Pago não retornou o QR Code Pix. Verifique a chave Pix cadastrada na conta Mercado Pago.'
+        )
         return
       }
 
@@ -720,7 +745,9 @@ export default function App() {
           paymentId: paymentFeedback?.paymentId
         })
       } else {
-        setCheckoutInfo('Pagamento ainda pendente. Assim que o banco confirmar o Pix, toque em verificar novamente.')
+        setCheckoutInfo(
+          'Pagamento ainda pendente. Assim que o banco confirmar o Pix, toque em verificar novamente.'
+        )
       }
     } catch (err) {
       setBuyingPass(false)
@@ -730,7 +757,9 @@ export default function App() {
 
   async function handleSwitchMasterRole(nextRole, currentProf = profile) {
     setRole(nextRole)
-    const updatedProf = currentProf ? { ...currentProf, role: nextRole } : { id: session?.user?.id, role: nextRole }
+    const updatedProf = currentProf
+      ? { ...currentProf, role: nextRole }
+      : { id: session?.user?.id, role: nextRole }
     setProfile(updatedProf)
     if (nextRole === 'company') {
       setShiftNeighborhood(updatedProf.neighborhood || neighborhood || '')
@@ -743,7 +772,9 @@ export default function App() {
     if (!session?.user?.id) return
 
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      alert('Este navegador não suporta notificações push. No iPhone, adicione o TurnLevel à Tela de Início primeiro.')
+      alert(
+        'Este navegador não suporta notificações push. No iPhone, adicione o TurnLevel à Tela de Início primeiro.'
+      )
       return
     }
 
@@ -789,11 +820,13 @@ export default function App() {
 
       if (error) throw error
 
-      await supabase.functions.invoke('notify-nearby-workers', {
-        body: {
-          test_subscription: { endpoint, p256dh, auth }
-        }
-      }).catch((err) => console.error('Erro notificação teste:', err))
+      await supabase.functions
+        .invoke('notify-nearby-workers', {
+          body: {
+            test_subscription: { endpoint, p256dh, auth }
+          }
+        })
+        .catch((err) => console.error('Erro notificação teste:', err))
 
       setPushEnabled(true)
       setShowPushPromptModal(false)
@@ -1179,7 +1212,10 @@ export default function App() {
         .order('created_at', { ascending: false })
       setApplications(data || [])
     } else {
-      const { data: myShifts } = await supabase.from('shifts').select('id').eq('company_id', currentProfile.id)
+      const { data: myShifts } = await supabase
+        .from('shifts')
+        .select('id')
+        .eq('company_id', currentProfile.id)
       const shiftIds = (myShifts || []).map((s) => s.id)
       if (shiftIds.length === 0) {
         setApplications([])
@@ -1277,14 +1313,16 @@ export default function App() {
       vacancies: String(shift.vacancies || 1),
       workload: shift.workload || '6 horas',
       shift_hours: shift.shift_hours || '',
-      pay_rate: shift.pay_rate !== undefined && shift.pay_rate !== null ? String(shift.pay_rate) : '',
+      pay_rate:
+        shift.pay_rate !== undefined && shift.pay_rate !== null ? String(shift.pay_rate) : '',
       shift_date: localDate,
       transport_info: shift.transport_info || 'Vale-transporte pago',
       meal_info: shift.meal_info || 'Alimentação no local',
       vehicle_required: shift.vehicle_required || 'Não exige veículo',
       employment_type: shift.employment_type || 'CLT / Efetivo',
       work_schedule: shift.work_schedule || 'Segunda a Sábado',
-      salary_period: shift.salary_period || (shift.post_type === 'job' ? '/ mês' : '/ turno'),
+      salary_period:
+        shift.salary_period || (shift.post_type === 'job' ? '/ mês' : '/ turno'),
       shift_neighborhood: shift.shift_neighborhood || '',
       shift_street: shift.shift_street || '',
       requirements: shift.requirements || shift.description || '',
@@ -1314,7 +1352,9 @@ export default function App() {
         workload: isJob ? editingShift.work_schedule : editingShift.workload,
         shift_hours: editingShift.shift_hours,
         pay_rate: numericPayRate,
-        shift_date: editingShift.shift_date ? new Date(editingShift.shift_date).toISOString() : new Date().toISOString(),
+        shift_date: editingShift.shift_date
+          ? new Date(editingShift.shift_date).toISOString()
+          : new Date().toISOString(),
         transport_info: editingShift.transport_info,
         meal_info: editingShift.meal_info,
         vehicle_required: editingShift.vehicle_required,
@@ -1347,7 +1387,9 @@ export default function App() {
 
   async function handleDeleteShift(shiftId) {
     if (!session) return
-    const confirmed = window.confirm('Tem certeza que deseja excluir esta publicação permanentemente?')
+    const confirmed = window.confirm(
+      'Tem certeza que deseja excluir esta publicação permanentemente?'
+    )
     if (!confirmed) return
 
     const { data: deletedRows, error } = await supabase
@@ -1389,13 +1431,15 @@ export default function App() {
       if (targetShift?.company_id) {
         const workerName = profile?.full_name || fullName || 'Um trabalhador'
         const isJob = (targetShift.post_type || 'shift') === 'job'
-        await supabase.functions.invoke('notify-nearby-workers', {
-          body: {
-            direct_user_id: targetShift.company_id,
-            title: isJob ? 'Novo candidato na sua vaga!' : 'Novo candidato no seu turno!',
-            body: `${workerName} se candidatou para "${targetShift.title}". Abra a aba Candidatos para responder.`
-          }
-        }).catch((err) => console.error('Erro notificação candidato:', err))
+        await supabase.functions
+          .invoke('notify-nearby-workers', {
+            body: {
+              direct_user_id: targetShift.company_id,
+              title: isJob ? 'Novo candidato na sua vaga!' : 'Novo candidato no seu turno!',
+              body: `${workerName} se candidatou para "${targetShift.title}". Abra a aba Candidatos para responder.`
+            }
+          })
+          .catch((err) => console.error('Erro notificação candidato:', err))
       }
 
       alert('Candidatura enviada com sucesso.')
@@ -1408,18 +1452,23 @@ export default function App() {
     const targetApp = applications.find((a) => a.id === appId) || selectedWorkerModal
     const targetShift = shifts.find((s) => s.id === shiftId) || targetApp?.shift
 
-    const { error } = await supabase.from('shift_applications').update({ status: newStatus }).eq('id', appId)
+    const { error } = await supabase
+      .from('shift_applications')
+      .update({ status: newStatus })
+      .eq('id', appId)
     if (!error) {
       if (newStatus === 'accepted') {
         if (targetApp?.worker_id) {
           const compName = profile?.full_name || fullName || 'A empresa'
-          await supabase.functions.invoke('notify-nearby-workers', {
-            body: {
-              direct_user_id: targetApp.worker_id,
-              title: 'Candidatura Aceita! ✓',
-              body: `${compName} aceitou sua candidatura para "${targetShift?.title || 'a oportunidade'}". Entre no app para falar no WhatsApp!`
-            }
-          }).catch((err) => console.error('Erro notificação aceita:', err))
+          await supabase.functions
+            .invoke('notify-nearby-workers', {
+              body: {
+                direct_user_id: targetApp.worker_id,
+                title: 'Candidatura Aceita! ✓',
+                body: `${compName} aceitou sua candidatura para "${targetShift?.title || 'a oportunidade'}". Entre no app para falar no WhatsApp!`
+              }
+            })
+            .catch((err) => console.error('Erro notificação aceita:', err))
         }
 
         const totalVacancies = Number(targetShift?.vacancies || 1)
@@ -1591,7 +1640,9 @@ export default function App() {
                 <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400/15 text-lime-400 border border-lime-400/30 px-2.5 py-0.5 rounded-full">
                   Aguardando Pagamento Pix
                 </span>
-                <span className="text-xs font-black text-white">R$ {formatCurrencyBRL(PASS_AMOUNT)}</span>
+                <span className="text-xs font-black text-white">
+                  R$ {formatCurrencyBRL(PASS_AMOUNT)}
+                </span>
               </div>
 
               <p className="text-xs text-neutral-300 leading-relaxed">
@@ -1698,7 +1749,10 @@ export default function App() {
               </div>
 
               {checkoutTab === 'pix' ? (
-                <form onSubmit={handleGeneratePixPayment} className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-3.5">
+                <form
+                  onSubmit={handleGeneratePixPayment}
+                  className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-3.5"
+                >
                   <div className="space-y-1">
                     <p className="text-xs font-extrabold text-white">Pague com Pix</p>
                     <p className="text-[11px] text-neutral-400 leading-relaxed">
@@ -1737,8 +1791,12 @@ export default function App() {
                   </p>
                   {brickLoading && (
                     <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-5 text-center space-y-1.5">
-                      <p className="text-xs font-bold text-lime-400">Carregando opções de cartão...</p>
-                      <p className="text-[11px] text-neutral-400">Crédito e débito em ambiente seguro.</p>
+                      <p className="text-xs font-bold text-lime-400">
+                        Carregando opções de cartão...
+                      </p>
+                      <p className="text-[11px] text-neutral-400">
+                        Crédito e débito em ambiente seguro.
+                      </p>
                     </div>
                   )}
                   <div id="turnlevel-mp-card-brick" />
@@ -1857,14 +1915,17 @@ export default function App() {
             <div className="bg-[#050505] border border-neutral-800/90 rounded-2xl p-3.5 space-y-1">
               <p className="font-extrabold text-white">No Android (Chrome)</p>
               <p className="text-neutral-400">
-                Toque nos <strong className="text-white">3 pontinhos (⋮)</strong> no canto superior e escolha <strong className="text-lime-400">Adicionar à tela inicial</strong> ou <strong className="text-lime-400">Instalar aplicativo</strong>.
+                Toque nos <strong className="text-white">3 pontinhos (⋮)</strong> no canto superior e escolha{' '}
+                <strong className="text-lime-400">Adicionar à tela inicial</strong> ou{' '}
+                <strong className="text-lime-400">Instalar aplicativo</strong>.
               </p>
             </div>
 
             <div className="bg-[#050505] border border-neutral-800/90 rounded-2xl p-3.5 space-y-1">
               <p className="font-extrabold text-white">No iPhone (Safari)</p>
               <p className="text-neutral-400">
-                Toque no botão de <strong className="text-white">Compartilhar</strong> e role até <strong className="text-lime-400">Adicionar à Tela de Início</strong>.
+                Toque no botão de <strong className="text-white">Compartilhar</strong> e role até{' '}
+                <strong className="text-lime-400">Adicionar à Tela de Início</strong>.
               </p>
             </div>
           </div>
@@ -1900,7 +1961,9 @@ export default function App() {
           Política de Privacidade
         </button>
       </div>
-      <p className="text-[11px] text-neutral-500">TurnLevel © 2026 • Todos os direitos reservados</p>
+      <p className="text-[11px] text-neutral-500">
+        TurnLevel © 2026 • Todos os direitos reservados
+      </p>
     </div>
   )
 
@@ -2021,7 +2084,12 @@ export default function App() {
 
                 <div className="grid gap-3">
                   <button
-                    onClick={() => { setRole('worker'); setAuthView('signup'); setSignupStep(1); setAuthError('') }}
+                    onClick={() => {
+                      setRole('worker')
+                      setAuthView('signup')
+                      setSignupStep(1)
+                      setAuthError('')
+                    }}
                     className="w-full bg-[#050505] hover:bg-neutral-900 border border-neutral-800 hover:border-lime-400 p-4 rounded-2xl text-left transition-all duration-300 group flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3.5">
@@ -2040,7 +2108,12 @@ export default function App() {
                   </button>
 
                   <button
-                    onClick={() => { setRole('company'); setAuthView('signup'); setSignupStep(1); setAuthError('') }}
+                    onClick={() => {
+                      setRole('company')
+                      setAuthView('signup')
+                      setSignupStep(1)
+                      setAuthError('')
+                    }}
                     className="w-full bg-[#050505] hover:bg-neutral-900 border border-neutral-800 hover:border-lime-400 p-4 rounded-2xl text-left transition-all duration-300 group flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3.5">
@@ -2061,7 +2134,11 @@ export default function App() {
 
                 <div className="pt-2 border-t border-neutral-800/80 text-center">
                   <button
-                    onClick={() => { setAuthView('login'); setAuthError(''); setResetMessage('') }}
+                    onClick={() => {
+                      setAuthView('login')
+                      setAuthError('')
+                      setResetMessage('')
+                    }}
                     className="text-xs text-neutral-400 hover:text-white transition"
                   >
                     Já tem cadastro? <span className="text-lime-400 font-extrabold underline">Entrar na conta</span>
@@ -2373,7 +2450,9 @@ export default function App() {
   }
 
   const myReputation = getReputationStats(session.user.id)
-  const myCompletedCount = applications.filter((a) => a.status === 'accepted' && (a.company_confirmed_end || a.worker_confirmed_end)).length
+  const myCompletedCount = applications.filter(
+    (a) => a.status === 'accepted' && (a.company_confirmed_end || a.worker_confirmed_end)
+  ).length
 
   const isJobsTab = activeTab === 'jobs'
   const filteredListings = shifts.filter((item) => {
@@ -2395,7 +2474,9 @@ export default function App() {
                 type="button"
                 onClick={() => handleSwitchMasterRole('company')}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${
-                  activeRole === 'company' ? 'bg-lime-400 text-black' : 'text-neutral-300 hover:text-white'
+                  activeRole === 'company'
+                    ? 'bg-lime-400 text-black'
+                    : 'text-neutral-300 hover:text-white'
                 }`}
               >
                 Teste Empresa
@@ -2404,7 +2485,9 @@ export default function App() {
                 type="button"
                 onClick={() => handleSwitchMasterRole('worker')}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${
-                  activeRole === 'worker' ? 'bg-lime-400 text-black' : 'text-neutral-300 hover:text-white'
+                  activeRole === 'worker'
+                    ? 'bg-lime-400 text-black'
+                    : 'text-neutral-300 hover:text-white'
                 }`}
               >
                 Teste Trabalhador
@@ -3773,5 +3856,53 @@ export default function App() {
         </div>
       </nav>
     </div>
+  )
+}
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false, message: '' }
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      message: error?.message || 'Ocorreu um erro inesperado na interface.'
+    }
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Erro capturado pelo ErrorBoundary:', error, info)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#050505] text-white flex items-center justify-center p-4">
+          <div className="bg-[#111111] border border-neutral-800 rounded-3xl max-w-md w-full p-6 text-center space-y-4">
+            <TurnLevelLogo size="md" />
+            <h2 className="text-base font-extrabold text-white">Falha ao renderizar a tela</h2>
+            <p className="text-xs text-neutral-400 leading-relaxed">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3 rounded-xl transition"
+            >
+              Recarregar aplicativo
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <TurnLevelApp />
+    </AppErrorBoundary>
   )
 }
