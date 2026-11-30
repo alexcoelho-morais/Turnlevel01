@@ -27,6 +27,14 @@ function sanitizeByteString(value) {
     .trim()
 }
 
+function toSafeAsciiHeaderValue(value) {
+  const cleaned = sanitizeByteString(value).replace(/\s+/g, '')
+  if (!cleaned || !/^[\x21-\x7E]+$/.test(cleaned)) {
+    return ''
+  }
+  return cleaned
+}
+
 function sanitizeToken(rawToken) {
   const cleaned = sanitizeByteString(rawToken)
     .replace(/^Bearer\s+/i, '')
@@ -37,34 +45,47 @@ function sanitizeToken(rawToken) {
   if (parts.length !== 3 || parts.some((p) => p.length === 0)) {
     return ''
   }
-  return cleaned
+  return toSafeAsciiHeaderValue(cleaned)
 }
 
 async function invokeMercadoPagoPass(payload, accessToken) {
-  if (!SUPABASE_FUNCTIONS_URL || !SUPABASE_PUBLIC_KEY) {
+  const safeBaseUrl = toSafeAsciiHeaderValue(SUPABASE_FUNCTIONS_URL).replace(/\/+$/, '')
+  const safeApiKey = toSafeAsciiHeaderValue(SUPABASE_PUBLIC_KEY)
+
+  if (!safeBaseUrl || !safeApiKey) {
     throw new Error(
-      'Configuração do Supabase ausente na Vercel (VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY).'
+      'Configuração do Supabase ausente ou inválida na Vercel (VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY).'
     )
   }
 
-  const endpoint = `${SUPABASE_FUNCTIONS_URL}/functions/v1/passe-mercado-pago`
-  const cleanApiKey = sanitizeByteString(SUPABASE_PUBLIC_KEY)
+  const endpoint = `${safeBaseUrl}/functions/v1/passe-mercado-pago`
   const cleanAuthToken = sanitizeToken(accessToken)
 
-  const headers = new Headers()
-  headers.set('Content-Type', 'application/json')
-  if (cleanApiKey) {
-    headers.set('apikey', cleanApiKey)
-  }
-  if (cleanAuthToken) {
-    headers.set('Authorization', `Bearer ${cleanAuthToken}`)
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: safeApiKey
   }
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload)
-  })
+  if (cleanAuthToken) {
+    headers.Authorization = `Bearer ${cleanAuthToken}`
+  }
+
+  let response
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    })
+  } catch (fetchErr) {
+    const msg = String(fetchErr?.message || fetchErr || 'Erro de rede')
+    if (msg.toLowerCase().includes('bytestring')) {
+      throw new Error(
+        `ByteString inválido ao montar requisição (endpoint=${endpoint}, apikeyLen=${safeApiKey.length}, hasAuth=${Boolean(cleanAuthToken)}).`
+      )
+    }
+    throw new Error(msg)
+  }
 
   const rawText = await response.text()
   let parsed = null
