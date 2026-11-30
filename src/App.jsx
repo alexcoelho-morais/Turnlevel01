@@ -532,9 +532,6 @@ function TurnLevelApp() {
                 }
 
                 const { data, error } = await supabase.functions.invoke('passe-mercado-pago', {
-                  headers: {
-                    Authorization: `Bearer ${cleanToken}`
-                  },
                   body: {
                     payment_method_id: formData?.payment_method_id,
                     token: formData?.token,
@@ -671,9 +668,6 @@ function TurnLevelApp() {
 
       const payerEmail = activeSession.user.email || 'cliente@turnlevel.app'
       const { data, error } = await supabase.functions.invoke('passe-mercado-pago', {
-        headers: {
-          Authorization: `Bearer ${cleanToken}`
-        },
         body: {
           payment_method_id: 'pix',
           cpf: cleanCpf,
@@ -763,9 +757,6 @@ function TurnLevelApp() {
     try {
       if (paymentFeedback?.paymentId && cleanToken) {
         const { data } = await supabase.functions.invoke('passe-mercado-pago', {
-          headers: {
-            Authorization: `Bearer ${cleanToken}`
-          },
           body: {
             action: 'check_status',
             payment_id: paymentFeedback.paymentId
