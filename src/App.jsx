@@ -4,6 +4,15 @@ import { supabase } from './supabaseClient'
 const VAPID_PUBLIC_KEY =
   'BKVSS2H3oGVbJKXVePdGR8R6pB_oTDV-XkP14Q_OnTVh5UU01G_e_9RcFXnDBDQP1o-ev29WksUG5wOJSN2PMxQ'
 
+const SUPABASE_FUNCTIONS_URL = String(import.meta.env.VITE_SUPABASE_URL || '')
+  .replace(/[^\x20-\x7E]/g, '')
+  .trim()
+  .replace(/\/+$/, '')
+
+const SUPABASE_PUBLIC_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY || '')
+  .replace(/[^\x20-\x7E]/g, '')
+  .trim()
+
 const MP_PUBLIC_KEY = String(
   import.meta.env.VITE_MP_PUBLIC_KEY ||
     'APP_USR-fe6d10cd-f933-445c-93c8-ab44ee8ade6c'
@@ -12,10 +21,15 @@ const PASS_AMOUNT = 9.47
 
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
 
-function sanitizeToken(rawToken) {
-  const cleaned = String(rawToken || '')
-    .replace(/^Bearer\s+/i, '')
+function sanitizeByteString(value) {
+  return String(value || '')
     .replace(/[^\x20-\x7E]/g, '')
+    .trim()
+}
+
+function sanitizeToken(rawToken) {
+  const cleaned = sanitizeByteString(rawToken)
+    .replace(/^Bearer\s+/i, '')
     .replace(/\s+/g, '')
     .trim()
 
@@ -24,6 +38,56 @@ function sanitizeToken(rawToken) {
     return ''
   }
   return cleaned
+}
+
+async function invokeMercadoPagoPass(payload, accessToken) {
+  if (!SUPABASE_FUNCTIONS_URL || !SUPABASE_PUBLIC_KEY) {
+    throw new Error(
+      'Configuração do Supabase ausente na Vercel (VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY).'
+    )
+  }
+
+  const endpoint = `${SUPABASE_FUNCTIONS_URL}/functions/v1/passe-mercado-pago`
+  const cleanApiKey = sanitizeByteString(SUPABASE_PUBLIC_KEY)
+  const cleanAuthToken = sanitizeToken(accessToken)
+
+  const headers = new Headers()
+  headers.set('Content-Type', 'application/json')
+  if (cleanApiKey) {
+    headers.set('apikey', cleanApiKey)
+  }
+  if (cleanAuthToken) {
+    headers.set('Authorization', `Bearer ${cleanAuthToken}`)
+  }
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload)
+  })
+
+  const rawText = await response.text()
+  let parsed = null
+  try {
+    parsed = rawText ? JSON.parse(rawText) : {}
+  } catch {
+    parsed = { ok: false, erro: rawText || `Erro HTTP ${response.status}` }
+  }
+
+  if (!response.ok) {
+    return {
+      data: parsed,
+      error: {
+        message:
+          parsed?.erro ||
+          parsed?.message ||
+          parsed?.error ||
+          `Erro HTTP ${response.status} ao chamar passe-mercado-pago`
+      }
+    }
+  }
+
+  return { data: parsed, error: null }
 }
 
 function loadMercadoPagoSdk() {
@@ -258,7 +322,6 @@ function TurnLevelApp() {
   const [activeTab, setActiveTab] = useState('shifts')
   const [buyingPass, setBuyingPass] = useState(false)
 
-  // Estados do modal de pagamento (Pix + Cartão de Crédito e Débito)
   const [showPassModal, setShowPassModal] = useState(false)
   const [checkoutTab, setCheckoutTab] = useState('pix')
   const [pixCpfInput, setPixCpfInput] = useState('')
@@ -416,7 +479,6 @@ function TurnLevelApp() {
     }
   }, [session])
 
-  // Monta o Payment Brick na aba Cartão (Crédito e Débito) com proteção contra tela preta
   useEffect(() => {
     if (!showPassModal || checkoutTab !== 'card' || paymentFeedback) return
 
@@ -531,15 +593,17 @@ function TurnLevelApp() {
                   return
                 }
 
-                const { data, error } = await supabase.functions.invoke('passe-mercado-pago', {
-                  body: {
+                const { data, error } = await invokeMercadoPagoPass(
+                  {
+                    user_id: activeSession.user.id,
                     payment_method_id: formData?.payment_method_id,
                     token: formData?.token,
                     installments: formData?.installments || 1,
                     issuer_id: formData?.issuer_id,
                     payer: formData?.payer || { email: activeSession.user.email || payerEmail }
-                  }
-                })
+                  },
+                  cleanToken
+                )
 
                 setBuyingPass(false)
 
@@ -666,9 +730,10 @@ function TurnLevelApp() {
           .eq('id', activeSession.user.id)
       }
 
-      const payerEmail = activeSession.user.email || 'cliente@turnlevel.app'
-      const { data, error } = await supabase.functions.invoke('passe-mercado-pago', {
-        body: {
+      const payerEmail = sanitizeByteString(activeSession.user.email || 'cliente@turnlevel.app')
+      const { data, error } = await invokeMercadoPagoPass(
+        {
+          user_id: activeSession.user.id,
           payment_method_id: 'pix',
           cpf: cleanCpf,
           payer: {
@@ -679,8 +744,9 @@ function TurnLevelApp() {
               number: cleanCpf
             }
           }
-        }
-      })
+        },
+        cleanToken
+      )
 
       setBuyingPass(false)
 
@@ -756,12 +822,14 @@ function TurnLevelApp() {
 
     try {
       if (paymentFeedback?.paymentId && cleanToken) {
-        const { data } = await supabase.functions.invoke('passe-mercado-pago', {
-          body: {
+        const { data } = await invokeMercadoPagoPass(
+          {
+            user_id: activeSession.user.id,
             action: 'check_status',
             payment_id: paymentFeedback.paymentId
-          }
-        })
+          },
+          cleanToken
+        )
 
         if (data?.approved) {
           await loadUserData(activeSession.user.id)
@@ -778,7 +846,10 @@ function TurnLevelApp() {
       await loadUserData(activeSession.user.id)
       setBuyingPass(false)
 
-      if (profileRef.current?.passe_expira_em && new Date(profileRef.current.passe_expira_em) > new Date()) {
+      if (
+        profileRef.current?.passe_expira_em &&
+        new Date(profileRef.current.passe_expira_em) > new Date()
+      ) {
         setPaymentFeedback({
           type: 'approved',
           status: 'approved',
