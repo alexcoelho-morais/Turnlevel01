@@ -13,10 +13,17 @@ const PASS_AMOUNT = 9.47
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
 
 function sanitizeToken(rawToken) {
-  return String(rawToken || '')
+  const cleaned = String(rawToken || '')
     .replace(/^Bearer\s+/i, '')
-    .replace(/[\r\n\s]+/g, '')
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\s+/g, '')
     .trim()
+
+  const parts = cleaned.split('.')
+  if (parts.length !== 3 || parts.some((p) => p.length === 0)) {
+    return ''
+  }
+  return cleaned
 }
 
 function loadMercadoPagoSdk() {
@@ -518,7 +525,9 @@ function TurnLevelApp() {
 
                 if (sessionErr || !activeSession?.user?.id || !cleanToken) {
                   setBuyingPass(false)
-                  setCheckoutError('Sua sessão expirou ou está inválida. Saia da conta e entre novamente.')
+                  setCheckoutError(
+                    'Sessão inválida ou corrompida. Toque em "Sair", entre novamente e tente pagar.'
+                  )
                   return
                 }
 
@@ -636,7 +645,9 @@ function TurnLevelApp() {
 
     if (sessionErr || !activeSession?.user?.id || !cleanToken) {
       setBuyingPass(false)
-      setCheckoutError('Sua sessão expirou ou está inválida. Saia da conta e entre novamente.')
+      setCheckoutError(
+        'Sessão inválida ou corrompida. Toque em "Sair", entre novamente e tente gerar o Pix.'
+      )
       return
     }
 
