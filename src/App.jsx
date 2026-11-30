@@ -4,12 +4,20 @@ import { supabase } from './supabaseClient'
 const VAPID_PUBLIC_KEY =
   'BKVSS2H3oGVbJKXVePdGR8R6pB_oTDV-XkP14Q_OnTVh5UU01G_e_9RcFXnDBDQP1o-ev29WksUG5wOJSN2PMxQ'
 
-const MP_PUBLIC_KEY =
+const MP_PUBLIC_KEY = String(
   import.meta.env.VITE_MP_PUBLIC_KEY ||
-  'APP_USR-fe6d10cd-f933-445c-93c8-ab44ee8ade6c'
+    'APP_USR-fe6d10cd-f933-445c-93c8-ab44ee8ade6c'
+).trim()
 const PASS_AMOUNT = 9.47
 
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
+
+function sanitizeToken(rawToken) {
+  return String(rawToken || '')
+    .replace(/^Bearer\s+/i, '')
+    .replace(/[\r\n\s]+/g, '')
+    .trim()
+}
 
 function loadMercadoPagoSdk() {
   return new Promise((resolve, reject) => {
@@ -504,13 +512,26 @@ function TurnLevelApp() {
               setBuyingPass(true)
 
               try {
+                const { data: sessionData, error: sessionErr } = await supabase.auth.getSession()
+                const activeSession = sessionData?.session
+                const cleanToken = sanitizeToken(activeSession?.access_token)
+
+                if (sessionErr || !activeSession?.user?.id || !cleanToken) {
+                  setBuyingPass(false)
+                  setCheckoutError('Sua sessão expirou ou está inválida. Saia da conta e entre novamente.')
+                  return
+                }
+
                 const { data, error } = await supabase.functions.invoke('passe-mercado-pago', {
+                  headers: {
+                    Authorization: `Bearer ${cleanToken}`
+                  },
                   body: {
                     payment_method_id: formData?.payment_method_id,
                     token: formData?.token,
                     installments: formData?.installments || 1,
                     issuer_id: formData?.issuer_id,
-                    payer: formData?.payer || { email: payerEmail }
+                    payer: formData?.payer || { email: activeSession.user.email || payerEmail }
                   }
                 })
 
@@ -527,9 +548,7 @@ function TurnLevelApp() {
                 }
 
                 if (data.status === 'approved') {
-                  if (sessionRef.current?.user?.id) {
-                    await loadUserData(sessionRef.current.user.id)
-                  }
+                  await loadUserData(activeSession.user.id)
                   setPaymentFeedback({
                     type: 'approved',
                     status: data.status,
@@ -610,7 +629,16 @@ function TurnLevelApp() {
 
   async function handleGeneratePixPayment(e) {
     if (e) e.preventDefault()
-    if (!session?.user?.id) return
+
+    const { data: sessionData, error: sessionErr } = await supabase.auth.getSession()
+    const activeSession = sessionData?.session
+    const cleanToken = sanitizeToken(activeSession?.access_token)
+
+    if (sessionErr || !activeSession?.user?.id || !cleanToken) {
+      setBuyingPass(false)
+      setCheckoutError('Sua sessão expirou ou está inválida. Saia da conta e entre novamente.')
+      return
+    }
 
     const cleanCpf = (pixCpfInput || '').replace(/\D/g, '')
     if (cleanCpf.length !== 11) {
@@ -627,11 +655,14 @@ function TurnLevelApp() {
         await supabase
           .from('profiles')
           .update({ cpf: formatCpfMask(cleanCpf) })
-          .eq('id', session.user.id)
+          .eq('id', activeSession.user.id)
       }
 
-      const payerEmail = session.user.email || 'cliente@turnlevel.app'
+      const payerEmail = activeSession.user.email || 'cliente@turnlevel.app'
       const { data, error } = await supabase.functions.invoke('passe-mercado-pago', {
+        headers: {
+          Authorization: `Bearer ${cleanToken}`
+        },
         body: {
           payment_method_id: 'pix',
           cpf: cleanCpf,
@@ -666,7 +697,7 @@ function TurnLevelApp() {
       }
 
       if (data.status === 'approved') {
-        await loadUserData(session.user.id)
+        await loadUserData(activeSession.user.id)
         setPaymentFeedback({
           type: 'approved',
           status: data.status,
@@ -709,14 +740,21 @@ function TurnLevelApp() {
   }
 
   async function handleCheckPassStatusAfterPix() {
-    if (!session?.user?.id) return
+    const { data: sessionData } = await supabase.auth.getSession()
+    const activeSession = sessionData?.session
+    const cleanToken = sanitizeToken(activeSession?.access_token)
+
+    if (!activeSession?.user?.id) return
     setBuyingPass(true)
     setCheckoutError('')
     setCheckoutInfo('')
 
     try {
-      if (paymentFeedback?.paymentId) {
+      if (paymentFeedback?.paymentId && cleanToken) {
         const { data } = await supabase.functions.invoke('passe-mercado-pago', {
+          headers: {
+            Authorization: `Bearer ${cleanToken}`
+          },
           body: {
             action: 'check_status',
             payment_id: paymentFeedback.paymentId
@@ -724,7 +762,7 @@ function TurnLevelApp() {
         })
 
         if (data?.approved) {
-          await loadUserData(session.user.id)
+          await loadUserData(activeSession.user.id)
           setBuyingPass(false)
           setPaymentFeedback({
             type: 'approved',
@@ -735,7 +773,7 @@ function TurnLevelApp() {
         }
       }
 
-      await loadUserData(session.user.id)
+      await loadUserData(activeSession.user.id)
       setBuyingPass(false)
 
       if (profileRef.current?.passe_expira_em && new Date(profileRef.current.passe_expira_em) > new Date()) {
