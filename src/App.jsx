@@ -426,22 +426,45 @@ function TurnLevelApp() {
   )
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      if (session) loadUserData(session.user.id)
-      else fetchShifts('', '')
-    })
+    let active = true
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session)
-      if (session) loadUserData(session.user.id)
-      else {
+    async function initAuth() {
+      try {
+        const res = await supabase.auth.getSession()
+        const currentSession = res?.data?.session || null
+        if (!active) return
+        setSession(currentSession)
+        if (currentSession) {
+          await loadUserData(currentSession.user.id)
+        } else {
+          await fetchShifts('', '')
+        }
+      } catch (err) {
+        console.error('Erro ao obter sessão inicial:', err)
+      }
+    }
+
+    initAuth()
+
+    const authListener = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!active) return
+      setSession(nextSession)
+      if (nextSession) {
+        loadUserData(nextSession.user.id)
+      } else {
         setProfile(null)
         setApplications([])
       }
     })
 
-    return () => subscription.unsubscribe()
+    return () => {
+      active = false
+      try {
+        authListener?.data?.subscription?.unsubscribe?.()
+      } catch (err) {
+        console.error('Erro ao cancelar assinatura de auth:', err)
+      }
+    }
   }, [])
 
   useEffect(() => {
@@ -460,22 +483,34 @@ function TurnLevelApp() {
   }, [session?.user?.id])
 
   useEffect(() => {
-    if (session && 'serviceWorker' in navigator && 'PushManager' in window) {
-      navigator.serviceWorker.ready
-        .then((reg) => reg.pushManager.getSubscription())
-        .then((sub) => {
-          if (sub && Notification.permission === 'granted') {
-            setPushEnabled(true)
-          } else {
-            setPushEnabled(false)
-            if (Notification.permission === 'default') {
-              setShowPushPromptModal(true)
-            }
+    if (!session || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return
+    }
+
+    let cancelled = false
+
+    async function checkPushSubscription() {
+      try {
+        const reg = await navigator.serviceWorker.ready
+        const sub = await reg?.pushManager?.getSubscription?.()
+        if (cancelled) return
+        if (sub && Notification.permission === 'granted') {
+          setPushEnabled(true)
+        } else {
+          setPushEnabled(false)
+          if (Notification.permission === 'default') {
+            setShowPushPromptModal(true)
           }
-        })
-        .catch((err) => {
-          console.error('Erro push subscription:', err)
-        })
+        }
+      } catch (err) {
+        console.error('Erro push subscription:', err)
+      }
+    }
+
+    checkPushSubscription()
+
+    return () => {
+      cancelled = true
     }
   }, [session])
 
@@ -484,6 +519,15 @@ function TurnLevelApp() {
 
     let cancelled = false
     let fallbackTimer = null
+
+    async function unmountBrickSafely(ctrl) {
+      if (!ctrl || typeof ctrl.unmount !== 'function') return
+      try {
+        await ctrl.unmount()
+      } catch (err) {
+        console.error('Erro ao desmontar Brick:', err)
+      }
+    }
 
     async function mountCardBrick() {
       setBrickLoading(true)
@@ -511,12 +555,8 @@ function TurnLevelApp() {
 
         container.innerHTML = ''
 
-        if (brickControllerRef.current?.unmount) {
-          try {
-            await brickControllerRef.current.unmount()
-          } catch (err) {
-            console.error('Erro ao desmontar Brick anterior:', err)
-          }
+        if (brickControllerRef.current) {
+          await unmountBrickSafely(brickControllerRef.current)
           brickControllerRef.current = null
         }
 
@@ -581,26 +621,48 @@ function TurnLevelApp() {
               setBuyingPass(true)
 
               try {
-                const { data: sessionData, error: sessionErr } = await supabase.auth.getSession()
-                const activeSession = sessionData?.session
-                const cleanToken = sanitizeToken(activeSession?.access_token)
+                let activeSession = sessionRef.current || null
+                try {
+                  const res = await supabase.auth.getSession()
+                  if (res?.data?.session) {
+                    activeSession = res.data.session
+                  }
+                } catch (err) {
+                  console.error('Erro ao atualizar sessão no cartão:', err)
+                }
 
-                if (sessionErr || !activeSession?.user?.id || !cleanToken) {
+                const resolvedUserId =
+                  activeSession?.user?.id ||
+                  sessionRef.current?.user?.id ||
+                  profileRef.current?.id ||
+                  ''
+
+                if (!resolvedUserId) {
                   setBuyingPass(false)
                   setCheckoutError(
-                    'Sessão inválida ou corrompida. Toque em "Sair", entre novamente e tente pagar.'
+                    'Sessão não encontrada. Toque em "Sair", entre novamente e tente pagar.'
                   )
                   return
                 }
 
+                const cleanToken = sanitizeToken(
+                  activeSession?.access_token || sessionRef.current?.access_token
+                )
+                const resolvedEmail = sanitizeByteString(
+                  activeSession?.user?.email ||
+                    sessionRef.current?.user?.email ||
+                    profileRef.current?.email ||
+                    payerEmail
+                )
+
                 const { data, error } = await invokeMercadoPagoPass(
                   {
-                    user_id: activeSession.user.id,
+                    user_id: resolvedUserId,
                     payment_method_id: formData?.payment_method_id,
                     token: formData?.token,
                     installments: formData?.installments || 1,
                     issuer_id: formData?.issuer_id,
-                    payer: formData?.payer || { email: activeSession.user.email || payerEmail }
+                    payer: formData?.payer || { email: resolvedEmail }
                   },
                   cleanToken
                 )
@@ -618,7 +680,7 @@ function TurnLevelApp() {
                 }
 
                 if (data.status === 'approved') {
-                  await loadUserData(activeSession.user.id)
+                  await loadUserData(resolvedUserId)
                   setPaymentFeedback({
                     type: 'approved',
                     status: data.status,
@@ -646,8 +708,8 @@ function TurnLevelApp() {
 
         if (!cancelled) {
           brickControllerRef.current = controller
-        } else if (controller?.unmount) {
-          controller.unmount().catch((err) => console.error(err))
+        } else {
+          await unmountBrickSafely(controller)
         }
       } catch (err) {
         if (fallbackTimer) clearTimeout(fallbackTimer)
@@ -663,15 +725,20 @@ function TurnLevelApp() {
     return () => {
       cancelled = true
       if (fallbackTimer) clearTimeout(fallbackTimer)
-      if (brickControllerRef.current?.unmount) {
-        brickControllerRef.current.unmount().catch((err) => console.error(err))
-        brickControllerRef.current = null
+      const currentController = brickControllerRef.current
+      brickControllerRef.current = null
+      if (currentController) {
+        ;(async () => {
+          await unmountBrickSafely(currentController)
+        })()
       }
     }
   }, [showPassModal, checkoutTab, paymentFeedback])
 
   function handleOpenPassModal() {
-    if (!session?.user?.id) return
+    const resolvedUserId =
+      session?.user?.id || sessionRef.current?.user?.id || profile?.id || ''
+    if (!resolvedUserId) return
     setSelectedShiftModal(null)
     setSelectedWorkerModal(null)
     setShowPushPromptModal(false)
@@ -700,17 +767,33 @@ function TurnLevelApp() {
   async function handleGeneratePixPayment(e) {
     if (e) e.preventDefault()
 
-    const { data: sessionData, error: sessionErr } = await supabase.auth.getSession()
-    const activeSession = sessionData?.session
-    const cleanToken = sanitizeToken(activeSession?.access_token)
+    let activeSession = sessionRef.current || session || null
+    try {
+      const res = await supabase.auth.getSession()
+      if (res?.data?.session) {
+        activeSession = res.data.session
+      }
+    } catch (err) {
+      console.error('Erro ao ler sessão para Pix:', err)
+    }
 
-    if (sessionErr || !activeSession?.user?.id || !cleanToken) {
+    const resolvedUserId =
+      activeSession?.user?.id ||
+      sessionRef.current?.user?.id ||
+      profileRef.current?.id ||
+      ''
+
+    if (!resolvedUserId) {
       setBuyingPass(false)
       setCheckoutError(
-        'Sessão inválida ou corrompida. Toque em "Sair", entre novamente e tente gerar o Pix.'
+        'Sessão não encontrada. Toque em "Sair", entre novamente e tente gerar o Pix.'
       )
       return
     }
+
+    const cleanToken = sanitizeToken(
+      activeSession?.access_token || sessionRef.current?.access_token
+    )
 
     const cleanCpf = (pixCpfInput || '').replace(/\D/g, '')
     if (cleanCpf.length !== 11) {
@@ -724,16 +807,26 @@ function TurnLevelApp() {
 
     try {
       if (!profile?.cpf && cleanCpf.length === 11) {
-        await supabase
-          .from('profiles')
-          .update({ cpf: formatCpfMask(cleanCpf) })
-          .eq('id', activeSession.user.id)
+        try {
+          await supabase
+            .from('profiles')
+            .update({ cpf: formatCpfMask(cleanCpf) })
+            .eq('id', resolvedUserId)
+        } catch (err) {
+          console.error('Erro ao atualizar CPF no perfil:', err)
+        }
       }
 
-      const payerEmail = sanitizeByteString(activeSession.user.email || 'cliente@turnlevel.app')
+      const payerEmail = sanitizeByteString(
+        activeSession?.user?.email ||
+          sessionRef.current?.user?.email ||
+          profileRef.current?.email ||
+          'cliente@turnlevel.app'
+      )
+
       const { data, error } = await invokeMercadoPagoPass(
         {
-          user_id: activeSession.user.id,
+          user_id: resolvedUserId,
           payment_method_id: 'pix',
           cpf: cleanCpf,
           payer: {
@@ -768,7 +861,7 @@ function TurnLevelApp() {
       }
 
       if (data.status === 'approved') {
-        await loadUserData(activeSession.user.id)
+        await loadUserData(resolvedUserId)
         setPaymentFeedback({
           type: 'approved',
           status: data.status,
@@ -811,20 +904,35 @@ function TurnLevelApp() {
   }
 
   async function handleCheckPassStatusAfterPix() {
-    const { data: sessionData } = await supabase.auth.getSession()
-    const activeSession = sessionData?.session
-    const cleanToken = sanitizeToken(activeSession?.access_token)
+    let activeSession = sessionRef.current || session || null
+    try {
+      const res = await supabase.auth.getSession()
+      if (res?.data?.session) {
+        activeSession = res.data.session
+      }
+    } catch (err) {
+      console.error('Erro ao ler sessão para verificar Pix:', err)
+    }
 
-    if (!activeSession?.user?.id) return
+    const resolvedUserId =
+      activeSession?.user?.id ||
+      sessionRef.current?.user?.id ||
+      profileRef.current?.id ||
+      ''
+    const cleanToken = sanitizeToken(
+      activeSession?.access_token || sessionRef.current?.access_token
+    )
+
+    if (!resolvedUserId) return
     setBuyingPass(true)
     setCheckoutError('')
     setCheckoutInfo('')
 
     try {
-      if (paymentFeedback?.paymentId && cleanToken) {
+      if (paymentFeedback?.paymentId) {
         const { data } = await invokeMercadoPagoPass(
           {
-            user_id: activeSession.user.id,
+            user_id: resolvedUserId,
             action: 'check_status',
             payment_id: paymentFeedback.paymentId
           },
@@ -832,7 +940,7 @@ function TurnLevelApp() {
         )
 
         if (data?.approved) {
-          await loadUserData(activeSession.user.id)
+          await loadUserData(resolvedUserId)
           setBuyingPass(false)
           setPaymentFeedback({
             type: 'approved',
@@ -843,7 +951,7 @@ function TurnLevelApp() {
         }
       }
 
-      await loadUserData(activeSession.user.id)
+      await loadUserData(resolvedUserId)
       setBuyingPass(false)
 
       if (
@@ -880,7 +988,9 @@ function TurnLevelApp() {
   }
 
   async function handleActivatePushNotifications() {
-    if (!session?.user?.id) return
+    const resolvedUserId =
+      session?.user?.id || sessionRef.current?.user?.id || profile?.id || ''
+    if (!resolvedUserId) return
 
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
       alert(
@@ -921,7 +1031,7 @@ function TurnLevelApp() {
 
       const { error } = await supabase.from('push_subscriptions').upsert(
         {
-          user_id: session.user.id,
+          user_id: resolvedUserId,
           endpoint,
           p256dh,
           auth
@@ -931,13 +1041,15 @@ function TurnLevelApp() {
 
       if (error) throw error
 
-      await supabase.functions
-        .invoke('notify-nearby-workers', {
+      try {
+        await supabase.functions.invoke('notify-nearby-workers', {
           body: {
             test_subscription: { endpoint, p256dh, auth }
           }
         })
-        .catch((err) => console.error('Erro notificação teste:', err))
+      } catch (err) {
+        console.error('Erro notificação teste:', err)
+      }
 
       setPushEnabled(true)
       setShowPushPromptModal(false)
@@ -951,24 +1063,28 @@ function TurnLevelApp() {
 
   async function loadUserData(userId) {
     setLoadingProfile(true)
-    const { data: prof } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single()
+    try {
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .single()
 
-    if (prof) {
-      setProfile(prof)
-      fillProfileForm(prof)
-      const initialCity = prof.city || ''
-      setCityFilter(initialCity)
-      await Promise.all([
-        fetchShifts(initialCity, dayFilter),
-        fetchApplications(prof),
-        fetchAllReviews()
-      ])
-    } else {
-      await fetchShifts('', '')
+      if (prof) {
+        setProfile(prof)
+        fillProfileForm(prof)
+        const initialCity = prof.city || ''
+        setCityFilter(initialCity)
+        await Promise.all([
+          fetchShifts(initialCity, dayFilter),
+          fetchApplications(prof),
+          fetchAllReviews()
+        ])
+      } else {
+        await fetchShifts('', '')
+      }
+    } catch (err) {
+      console.error('Erro ao carregar dados do usuário:', err)
     }
     setLoadingProfile(false)
   }
@@ -1080,8 +1196,12 @@ function TurnLevelApp() {
     e.preventDefault()
     setAuthLoading(true)
     setAuthError('')
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) setAuthError(error.message)
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) setAuthError(error.message)
+    } catch (err) {
+      setAuthError(err?.message || 'Erro ao fazer login.')
+    }
     setAuthLoading(false)
   }
 
@@ -1094,13 +1214,17 @@ function TurnLevelApp() {
     setAuthLoading(true)
     setAuthError('')
     setResetMessage('')
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin
-    })
-    if (error) {
-      setAuthError(error.message)
-    } else {
-      setResetMessage(`Enviamos um link de redefinição de senha para ${email}.`)
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin
+      })
+      if (error) {
+        setAuthError(error.message)
+      } else {
+        setResetMessage(`Enviamos um link de redefinição de senha para ${email}.`)
+      }
+    } catch (err) {
+      setAuthError(err?.message || 'Erro ao solicitar redefinição de senha.')
     }
     setAuthLoading(false)
   }
@@ -1126,66 +1250,70 @@ function TurnLevelApp() {
       return
     }
 
-    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: fullName, role } }
-    })
+    try {
+      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { full_name: fullName, role } }
+      })
 
-    if (signUpError) {
-      setAuthError(signUpError.message)
-      setAuthLoading(false)
-      return
-    }
-
-    const userId = signUpData?.user?.id
-    if (userId) {
-      const uploadedUrl = await uploadAvatar(userId)
-      const finalSkills = buildFinalSkillsString()
-      const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
-
-      let finalLat = latitude
-      let finalLon = longitude
-      if (!finalLat || !finalLon) {
-        const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
-        finalLat = coords.latitude
-        finalLon = coords.longitude
-      }
-
-      const profilePayload = {
-        id: userId,
-        full_name: fullName,
-        role,
-        phone_ddd: phoneDdd,
-        phone,
-        whatsapp_e164: whatsappE164,
-        bio,
-        avatar_url: uploadedUrl,
-        cnpj: role === 'company' ? cnpj : null,
-        sector: role === 'company' ? sector : null,
-        cpf: role === 'worker' ? cpf : null,
-        age: role === 'worker' && age ? parseInt(age, 10) : null,
-        skills: role === 'worker' ? finalSkills : null,
-        max_distance: role === 'worker' ? maxDistance : null,
-        cep,
-        state: stateUf,
-        city,
-        neighborhood,
-        address,
-        latitude: finalLat,
-        longitude: finalLon
-      }
-
-      await supabase.from('profiles').upsert(profilePayload)
-
-      if (!signUpData.session) {
-        setAuthView('verify_email')
+      if (signUpError) {
+        setAuthError(signUpError.message)
         setAuthLoading(false)
         return
       }
 
-      await loadUserData(userId)
-      setShowPushPromptModal(true)
+      const userId = signUpData?.user?.id
+      if (userId) {
+        const uploadedUrl = await uploadAvatar(userId)
+        const finalSkills = buildFinalSkillsString()
+        const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
+
+        let finalLat = latitude
+        let finalLon = longitude
+        if (!finalLat || !finalLon) {
+          const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
+          finalLat = coords.latitude
+          finalLon = coords.longitude
+        }
+
+        const profilePayload = {
+          id: userId,
+          full_name: fullName,
+          role,
+          phone_ddd: phoneDdd,
+          phone,
+          whatsapp_e164: whatsappE164,
+          bio,
+          avatar_url: uploadedUrl,
+          cnpj: role === 'company' ? cnpj : null,
+          sector: role === 'company' ? sector : null,
+          cpf: role === 'worker' ? cpf : null,
+          age: role === 'worker' && age ? parseInt(age, 10) : null,
+          skills: role === 'worker' ? finalSkills : null,
+          max_distance: role === 'worker' ? maxDistance : null,
+          cep,
+          state: stateUf,
+          city,
+          neighborhood,
+          address,
+          latitude: finalLat,
+          longitude: finalLon
+        }
+
+        await supabase.from('profiles').upsert(profilePayload)
+
+        if (!signUpData.session) {
+          setAuthView('verify_email')
+          setAuthLoading(false)
+          return
+        }
+
+        await loadUserData(userId)
+        setShowPushPromptModal(true)
+      }
+    } catch (err) {
+      setAuthError(err?.message || 'Erro ao concluir cadastro.')
     }
     setAuthLoading(false)
   }
@@ -1202,61 +1330,69 @@ function TurnLevelApp() {
 
     setAuthLoading(true)
 
-    const uploadedUrl = await uploadAvatar(session.user.id)
-    const finalSkills = buildFinalSkillsString()
-    const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
+    try {
+      const uploadedUrl = await uploadAvatar(session.user.id)
+      const finalSkills = buildFinalSkillsString()
+      const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
 
-    let finalLat = latitude ?? profile?.latitude ?? null
-    let finalLon = longitude ?? profile?.longitude ?? null
-    if (!finalLat || !finalLon) {
-      const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
-      finalLat = coords.latitude
-      finalLon = coords.longitude
-    }
+      let finalLat = latitude ?? profile?.latitude ?? null
+      let finalLon = longitude ?? profile?.longitude ?? null
+      if (!finalLat || !finalLon) {
+        const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
+        finalLat = coords.latitude
+        finalLon = coords.longitude
+      }
 
-    const updates = {
-      id: session.user.id,
-      role: currentRole,
-      full_name: fullName,
-      phone_ddd: phoneDdd,
-      phone,
-      whatsapp_e164: whatsappE164,
-      bio,
-      avatar_url: uploadedUrl,
-      cnpj: currentRole === 'company' ? cnpj : null,
-      sector: currentRole === 'company' ? sector : null,
-      cpf: currentRole === 'worker' ? cpf : null,
-      age: currentRole === 'worker' && age ? parseInt(age, 10) : null,
-      skills: currentRole === 'worker' ? finalSkills : null,
-      max_distance: currentRole === 'worker' ? maxDistance : null,
-      cep,
-      state: stateUf,
-      city,
-      neighborhood,
-      address,
-      latitude: finalLat,
-      longitude: finalLon
-    }
+      const updates = {
+        id: session.user.id,
+        role: currentRole,
+        full_name: fullName,
+        phone_ddd: phoneDdd,
+        phone,
+        whatsapp_e164: whatsappE164,
+        bio,
+        avatar_url: uploadedUrl,
+        cnpj: currentRole === 'company' ? cnpj : null,
+        sector: currentRole === 'company' ? sector : null,
+        cpf: currentRole === 'worker' ? cpf : null,
+        age: currentRole === 'worker' && age ? parseInt(age, 10) : null,
+        skills: currentRole === 'worker' ? finalSkills : null,
+        max_distance: currentRole === 'worker' ? maxDistance : null,
+        cep,
+        state: stateUf,
+        city,
+        neighborhood,
+        address,
+        latitude: finalLat,
+        longitude: finalLon
+      }
 
-    const { error } = await supabase.from('profiles').upsert(updates)
-    if (error) {
-      alert('Erro ao guardar: ' + error.message)
-    } else {
-      alert('Perfil guardado com sucesso!')
-      await loadUserData(session.user.id)
+      const { error } = await supabase.from('profiles').upsert(updates)
+      if (error) {
+        alert('Erro ao guardar: ' + error.message)
+      } else {
+        alert('Perfil guardado com sucesso!')
+        await loadUserData(session.user.id)
+      }
+    } catch (err) {
+      alert('Erro ao guardar perfil: ' + (err?.message || 'Tente novamente.'))
     }
     setAuthLoading(false)
   }
 
   async function fetchAllReviews() {
-    const { data } = await supabase
-      .from('reviews')
-      .select(`
-        *,
-        reviewer:profiles!reviews_reviewer_id_fkey (full_name, role)
-      `)
-      .order('created_at', { ascending: false })
-    setAllReviews(data || [])
+    try {
+      const { data } = await supabase
+        .from('reviews')
+        .select(`
+          *,
+          reviewer:profiles!reviews_reviewer_id_fkey (full_name, role)
+        `)
+        .order('created_at', { ascending: false })
+      setAllReviews(data || [])
+    } catch (err) {
+      console.error('Erro ao buscar avaliações:', err)
+    }
   }
 
   function getReputationStats(userId) {
@@ -1273,35 +1409,39 @@ function TurnLevelApp() {
 
   async function fetchShifts(filterCity = cityFilter, filterDay = dayFilter) {
     setLoadingShifts(true)
-    const { data, error } = await supabase
-      .from('shifts')
-      .select(`
-        *,
-        company:profiles!shifts_company_id_fkey (
-          id, full_name, avatar_url, sector, bio, phone_ddd, phone, city, state, neighborhood, address, cnpj
-        )
-      `)
-      .order('created_at', { ascending: false })
+    try {
+      const { data, error } = await supabase
+        .from('shifts')
+        .select(`
+          *,
+          company:profiles!shifts_company_id_fkey (
+            id, full_name, avatar_url, sector, bio, phone_ddd, phone, city, state, neighborhood, address, cnpj
+          )
+        `)
+        .order('created_at', { ascending: false })
 
-    if (!error && data) {
-      let result = data
-      if (filterCity && filterCity.trim() !== '') {
-        const term = filterCity.trim().toLowerCase()
-        result = result.filter(
-          (s) =>
-            (s.city && s.city.toLowerCase().includes(term)) ||
-            (s.location && s.location.toLowerCase().includes(term)) ||
-            (s.shift_neighborhood && s.shift_neighborhood.toLowerCase().includes(term)) ||
-            (s.company?.city && s.company.city.toLowerCase().includes(term))
-        )
+      if (!error && data) {
+        let result = data
+        if (filterCity && filterCity.trim() !== '') {
+          const term = filterCity.trim().toLowerCase()
+          result = result.filter(
+            (s) =>
+              (s.city && s.city.toLowerCase().includes(term)) ||
+              (s.location && s.location.toLowerCase().includes(term)) ||
+              (s.shift_neighborhood && s.shift_neighborhood.toLowerCase().includes(term)) ||
+              (s.company?.city && s.company.city.toLowerCase().includes(term))
+          )
+        }
+        if (filterDay !== '' && activeTab === 'shifts') {
+          result = result.filter((s) => {
+            const d = new Date(s.shift_date)
+            return String(d.getDay()) === filterDay
+          })
+        }
+        setShifts(result)
       }
-      if (filterDay !== '' && activeTab === 'shifts') {
-        result = result.filter((s) => {
-          const d = new Date(s.shift_date)
-          return String(d.getDay()) === filterDay
-        })
-      }
-      setShifts(result)
+    } catch (err) {
+      console.error('Erro ao buscar turnos:', err)
     }
     setLoadingShifts(false)
   }
@@ -1309,40 +1449,44 @@ function TurnLevelApp() {
   async function fetchApplications(currentProfile = profile) {
     if (!currentProfile) return
 
-    if (currentProfile.role === 'worker') {
-      const { data } = await supabase
-        .from('shift_applications')
-        .select(`
-          *,
-          shift:shifts (
+    try {
+      if (currentProfile.role === 'worker') {
+        const { data } = await supabase
+          .from('shift_applications')
+          .select(`
             *,
-            company:profiles!shifts_company_id_fkey (id, full_name, city, neighborhood, avatar_url, bio, phone_ddd, phone, sector, cnpj)
-          )
-        `)
-        .eq('worker_id', currentProfile.id)
-        .order('created_at', { ascending: false })
-      setApplications(data || [])
-    } else {
-      const { data: myShifts } = await supabase
-        .from('shifts')
-        .select('id')
-        .eq('company_id', currentProfile.id)
-      const shiftIds = (myShifts || []).map((s) => s.id)
-      if (shiftIds.length === 0) {
-        setApplications([])
-        return
-      }
+            shift:shifts (
+              *,
+              company:profiles!shifts_company_id_fkey (id, full_name, city, neighborhood, avatar_url, bio, phone_ddd, phone, sector, cnpj)
+            )
+          `)
+          .eq('worker_id', currentProfile.id)
+          .order('created_at', { ascending: false })
+        setApplications(data || [])
+      } else {
+        const { data: myShifts } = await supabase
+          .from('shifts')
+          .select('id')
+          .eq('company_id', currentProfile.id)
+        const shiftIds = (myShifts || []).map((s) => s.id)
+        if (shiftIds.length === 0) {
+          setApplications([])
+          return
+        }
 
-      const { data } = await supabase
-        .from('shift_applications')
-        .select(`
-          *,
-          shift:shifts (*),
-          worker:profiles!shift_applications_worker_id_fkey (*)
-        `)
-        .in('shift_id', shiftIds)
-        .order('created_at', { ascending: false })
-      setApplications(data || [])
+        const { data } = await supabase
+          .from('shift_applications')
+          .select(`
+            *,
+            shift:shifts (*),
+            worker:profiles!shift_applications_worker_id_fkey (*)
+          `)
+          .in('shift_id', shiftIds)
+          .order('created_at', { ascending: false })
+        setApplications(data || [])
+      }
+    } catch (err) {
+      console.error('Erro ao buscar candidaturas:', err)
     }
   }
 
@@ -1542,15 +1686,17 @@ function TurnLevelApp() {
       if (targetShift?.company_id) {
         const workerName = profile?.full_name || fullName || 'Um trabalhador'
         const isJob = (targetShift.post_type || 'shift') === 'job'
-        await supabase.functions
-          .invoke('notify-nearby-workers', {
+        try {
+          await supabase.functions.invoke('notify-nearby-workers', {
             body: {
               direct_user_id: targetShift.company_id,
               title: isJob ? 'Novo candidato na sua vaga!' : 'Novo candidato no seu turno!',
               body: `${workerName} se candidatou para "${targetShift.title}". Abra a aba Candidatos para responder.`
             }
           })
-          .catch((err) => console.error('Erro notificação candidato:', err))
+        } catch (err) {
+          console.error('Erro notificação candidato:', err)
+        }
       }
 
       alert('Candidatura enviada com sucesso.')
@@ -1571,15 +1717,17 @@ function TurnLevelApp() {
       if (newStatus === 'accepted') {
         if (targetApp?.worker_id) {
           const compName = profile?.full_name || fullName || 'A empresa'
-          await supabase.functions
-            .invoke('notify-nearby-workers', {
+          try {
+            await supabase.functions.invoke('notify-nearby-workers', {
               body: {
                 direct_user_id: targetApp.worker_id,
                 title: 'Candidatura Aceita! ✓',
                 body: `${compName} aceitou sua candidatura para "${targetShift?.title || 'a oportunidade'}". Entre no app para falar no WhatsApp!`
               }
             })
-            .catch((err) => console.error('Erro notificação aceita:', err))
+          } catch (err) {
+            console.error('Erro notificação aceita:', err)
+          }
         }
 
         const totalVacancies = Number(targetShift?.vacancies || 1)
