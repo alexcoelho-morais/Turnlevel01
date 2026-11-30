@@ -21,14 +21,18 @@ const PASS_AMOUNT = 9.47
 
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
 
-function sanitizeByteString(value) {
-  return String(value || '')
+function cleanAsciiOnly(input) {
+  return String(input ?? '')
     .replace(/[^\x20-\x7E]/g, '')
     .trim()
 }
 
+function sanitizeByteString(value) {
+  return cleanAsciiOnly(value)
+}
+
 function toSafeAsciiHeaderValue(value) {
-  const cleaned = sanitizeByteString(value).replace(/\s+/g, '')
+  const cleaned = cleanAsciiOnly(value).replace(/\s+/g, '')
   if (!cleaned || !/^[\x21-\x7E]+$/.test(cleaned)) {
     return ''
   }
@@ -36,7 +40,7 @@ function toSafeAsciiHeaderValue(value) {
 }
 
 function sanitizeToken(rawToken) {
-  const cleaned = sanitizeByteString(rawToken)
+  const cleaned = cleanAsciiOnly(rawToken)
     .replace(/^Bearer\s+/i, '')
     .replace(/\s+/g, '')
     .trim()
@@ -46,6 +50,54 @@ function sanitizeToken(rawToken) {
     return ''
   }
   return toSafeAsciiHeaderValue(cleaned)
+}
+
+async function requestPixPassFromEdge(payload) {
+  const baseUrl = cleanAsciiOnly(SUPABASE_FUNCTIONS_URL).replace(/\/+$/, '')
+  const anonKey = cleanAsciiOnly(SUPABASE_PUBLIC_KEY)
+
+  if (!baseUrl) {
+    throw new Error('URL das funções do Supabase não encontrada na configuração do app.')
+  }
+
+  const url = `${baseUrl}/functions/v1/passe-mercado-pago`
+
+  const safeHeaders = {
+    'Content-Type': 'application/json'
+  }
+
+  if (anonKey && /^[\x21-\x7E]+$/.test(anonKey)) {
+    safeHeaders.apikey = anonKey
+  }
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: safeHeaders,
+    body: JSON.stringify(payload)
+  })
+
+  const rawBody = await response.text()
+  let data = {}
+  try {
+    data = rawBody ? JSON.parse(rawBody) : {}
+  } catch {
+    data = { ok: false, erro: rawBody || `Erro HTTP ${response.status}` }
+  }
+
+  if (!response.ok) {
+    return {
+      data,
+      error: {
+        message:
+          data?.erro ||
+          data?.message ||
+          data?.error ||
+          `Falha ao gerar Pix (HTTP ${response.status})`
+      }
+    }
+  }
+
+  return { data, error: null }
 }
 
 async function invokeMercadoPagoPass(payload, accessToken) {
@@ -812,10 +864,6 @@ function TurnLevelApp() {
       return
     }
 
-    const cleanToken = sanitizeToken(
-      activeSession?.access_token || sessionRef.current?.access_token
-    )
-
     const cleanCpf = (pixCpfInput || '').replace(/\D/g, '')
     if (cleanCpf.length !== 11) {
       setCheckoutError('Informe um CPF válido com 11 dígitos para gerar o Pix.')
@@ -838,29 +886,27 @@ function TurnLevelApp() {
         }
       }
 
-      const payerEmail = sanitizeByteString(
-        activeSession?.user?.email ||
-          sessionRef.current?.user?.email ||
-          profileRef.current?.email ||
-          'cliente@turnlevel.app'
-      )
+      const payerEmail =
+        cleanAsciiOnly(
+          activeSession?.user?.email ||
+            sessionRef.current?.user?.email ||
+            profileRef.current?.email ||
+            'cliente@turnlevel.app'
+        ) || 'cliente@turnlevel.app'
 
-      const { data, error } = await invokeMercadoPagoPass(
-        {
-          user_id: resolvedUserId,
-          payment_method_id: 'pix',
-          cpf: cleanCpf,
-          payer: {
-            email: payerEmail,
-            first_name: profile?.full_name || fullName || 'Cliente',
-            identification: {
-              type: 'CPF',
-              number: cleanCpf
-            }
+      const { data, error } = await requestPixPassFromEdge({
+        user_id: resolvedUserId,
+        payment_method_id: 'pix',
+        cpf: cleanCpf,
+        payer: {
+          email: payerEmail,
+          first_name: cleanAsciiOnly(profile?.full_name || fullName || 'Cliente') || 'Cliente',
+          identification: {
+            type: 'CPF',
+            number: cleanCpf
           }
-        },
-        cleanToken
-      )
+        }
+      })
 
       setBuyingPass(false)
 
