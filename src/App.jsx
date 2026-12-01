@@ -52,29 +52,42 @@ function sanitizeToken(rawToken) {
   return toSafeAsciiHeaderValue(cleaned)
 }
 
-async function requestPixPassFromEdge(payload) {
-  const baseUrl = cleanAsciiOnly(SUPABASE_FUNCTIONS_URL).replace(/\/+$/, '')
-  const anonKey = cleanAsciiOnly(SUPABASE_PUBLIC_KEY)
+async function requestPixPassFromEdge(payload, accessToken) {
+  const baseUrl = toSafeAsciiHeaderValue(SUPABASE_FUNCTIONS_URL).replace(/\/+$/, '')
+  const anonKey = toSafeAsciiHeaderValue(SUPABASE_PUBLIC_KEY)
+  const cleanToken = sanitizeToken(accessToken)
 
-  if (!baseUrl) {
-    throw new Error('URL das funções do Supabase não encontrada na configuração do app.')
+  if (!baseUrl || !anonKey) {
+    throw new Error('Configuração do Supabase ausente ou inválida (URL ou Anon Key).')
   }
 
   const url = `${baseUrl}/functions/v1/passe-mercado-pago`
 
   const safeHeaders = {
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    apikey: anonKey
   }
 
-  if (anonKey && /^[\x21-\x7E]+$/.test(anonKey)) {
-    safeHeaders.apikey = anonKey
+  if (cleanToken) {
+    safeHeaders.Authorization = `Bearer ${cleanToken}`
   }
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: safeHeaders,
-    body: JSON.stringify(payload)
-  })
+  let response
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: safeHeaders,
+      body: JSON.stringify(payload)
+    })
+  } catch (fetchErr) {
+    const msg = String(fetchErr?.message || fetchErr || 'Erro de rede')
+    if (msg.toLowerCase().includes('bytestring')) {
+      throw new Error(
+        `ByteString inválido ao montar requisição (url=${url}, keyLen=${anonKey.length}, hasToken=${Boolean(cleanToken)}).`
+      )
+    }
+    throw new Error(msg)
+  }
 
   const rawBody = await response.text()
   let data = {}
@@ -894,19 +907,26 @@ function TurnLevelApp() {
             'cliente@turnlevel.app'
         ) || 'cliente@turnlevel.app'
 
-      const { data, error } = await requestPixPassFromEdge({
-        user_id: resolvedUserId,
-        payment_method_id: 'pix',
-        cpf: cleanCpf,
-        payer: {
-          email: payerEmail,
-          first_name: cleanAsciiOnly(profile?.full_name || fullName || 'Cliente') || 'Cliente',
-          identification: {
-            type: 'CPF',
-            number: cleanCpf
+      const cleanToken = sanitizeToken(
+        activeSession?.access_token || sessionRef.current?.access_token
+      )
+
+      const { data, error } = await requestPixPassFromEdge(
+        {
+          user_id: resolvedUserId,
+          payment_method_id: 'pix',
+          cpf: cleanCpf,
+          payer: {
+            email: payerEmail,
+            first_name: cleanAsciiOnly(profile?.full_name || fullName || 'Cliente') || 'Cliente',
+            identification: {
+              type: 'CPF',
+              number: cleanCpf
+            }
           }
-        }
-      })
+        },
+        cleanToken
+      )
 
       setBuyingPass(false)
 
