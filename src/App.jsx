@@ -6,10 +6,8 @@ const VAPID_PUBLIC_KEY =
 
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
 
-const APPMAX_CHECKOUT_URL = 'https://pay.finaliza.shop/pl/ec0d9a81c3'
+const APPMAX_CHECKOUT_BASE_URL = 'https://pay.finaliza.shop/pl/ec0d9a81c3'
 const PASS_PRICE_LABEL = 'R$ 9,47'
-const PASS_PRICE_NUMBER = 9.47
-const PASS_DURATION_DAYS = 7
 
 function isWorkerPassActive(passExpiresAt) {
   if (!passExpiresAt) return false
@@ -26,6 +24,15 @@ function formatPassExpiration(passExpiresAt) {
     hour: '2-digit',
     minute: '2-digit'
   })
+}
+
+function buildAppmaxCheckoutUrl({ userEmail, userName, userPhone }) {
+  const params = new URLSearchParams()
+  if (userEmail) params.set('email', userEmail)
+  if (userName) params.set('name', userName)
+  if (userPhone) params.set('phone', userPhone)
+  const query = params.toString()
+  return query ? `${APPMAX_CHECKOUT_BASE_URL}?${query}` : APPMAX_CHECKOUT_BASE_URL
 }
 
 function formatShiftHoursMask(rawValue) {
@@ -238,7 +245,6 @@ export default function App() {
   const [showPassModal, setShowPassModal] = useState(false)
   const [pendingShiftId, setPendingShiftId] = useState(null)
   const [checkingPass, setCheckingPass] = useState(false)
-  const [activatingPassTest, setActivatingPassTest] = useState(false)
 
   const [authView, setAuthView] = useState('welcome')
   const [howItWorksTab, setHowItWorksTab] = useState('worker')
@@ -1070,6 +1076,20 @@ export default function App() {
     }
   }
 
+  function handleOpenAppmaxCheckout() {
+    const cleanPhoneDigits = (phone || profile?.phone || '').replace(/\D/g, '')
+    const cleanDddDigits = (phoneDdd || profile?.phone_ddd || '62').replace(/\D/g, '')
+    const fullPhone = cleanPhoneDigits ? `${cleanDddDigits}${cleanPhoneDigits}` : ''
+
+    const checkoutUrl = buildAppmaxCheckoutUrl({
+      userEmail: session?.user?.email || email || '',
+      userName: profile?.full_name || fullName || '',
+      userPhone: fullPhone
+    })
+
+    window.open(checkoutUrl, '_blank', 'noopener,noreferrer')
+  }
+
   async function handleApply(shiftId) {
     if (!session) return
 
@@ -1122,7 +1142,7 @@ export default function App() {
         }
       } else {
         alert(
-          'Passe ainda não ativo no perfil. Após concluir o pagamento na Appmax, aguarde ou use a ativação do passe.'
+          'Pagamento ainda não confirmado no sistema. Após concluir na Appmax, aguarde a confirmação do webhook e toque novamente.'
         )
       }
     } catch (err) {
@@ -1130,66 +1150,6 @@ export default function App() {
       alert('Não foi possível verificar o passe agora.')
     }
     setCheckingPass(false)
-  }
-
-  async function handleActivateSevenDayPass() {
-    if (!session) return
-    setActivatingPassTest(true)
-    try {
-      const now = new Date()
-      const currentExpiry = profile?.pass_expires_at ? new Date(profile.pass_expires_at) : null
-      const baseDate = currentExpiry && currentExpiry > now ? currentExpiry : now
-      const grantedUntil = new Date(
-        baseDate.getTime() + PASS_DURATION_DAYS * 24 * 60 * 60 * 1000
-      ).toISOString()
-
-      const orderId = `pass_${session.user.id.slice(0, 8)}_${Date.now()}`
-
-      const { error: paymentError } = await supabase.from('pass_payments').insert([
-        {
-          user_id: session.user.id,
-          payer_email: session.user.email || email || null,
-          payer_cpf: (profile?.cpf || cpf || '').replace(/\D/g, '') || null,
-          provider: 'appmax',
-          provider_order_id: orderId,
-          amount: PASS_PRICE_NUMBER,
-          status: 'approved',
-          granted_until: grantedUntil
-        }
-      ])
-
-      if (paymentError) {
-        console.warn('Aviso pass_payments:', paymentError.message)
-      }
-
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .update({ pass_expires_at: grantedUntil })
-        .eq('id', session.user.id)
-
-      if (profileError) {
-        alert('Erro ao ativar passe: ' + profileError.message)
-        setActivatingPassTest(false)
-        return
-      }
-
-      setProfile((prev) => (prev ? { ...prev, pass_expires_at: grantedUntil } : prev))
-      const targetShift = pendingShiftId
-      setShowPassModal(false)
-      setPendingShiftId(null)
-
-      alert(
-        `Passe de 7 dias ativado até ${formatPassExpiration(grantedUntil)}! Candidaturas ilimitadas liberadas.`
-      )
-
-      if (targetShift) {
-        await submitShiftApplication(targetShift)
-      }
-    } catch (err) {
-      console.error('Erro ao ativar passe:', err)
-      alert('Erro ao ativar o passe de 7 dias.')
-    }
-    setActivatingPassTest(false)
   }
 
   async function handleApplicationStatus(appId, shiftId, newStatus) {
@@ -1301,7 +1261,7 @@ export default function App() {
                 Passe de 7 Dias • Candidaturas Ilimitadas
               </span>
               <h3 className="font-extrabold text-white text-lg mt-1.5">
-                Passe TurnLevel — {PASS_PRICE_LABEL} por 7 dias
+                Passe TurnLevel — {PASS_PRICE_LABEL}
               </h3>
             </div>
             <button
@@ -1319,47 +1279,33 @@ export default function App() {
 
           <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-2 text-xs text-neutral-300">
             <div className="flex items-baseline justify-between">
-              <span className="font-bold text-white">Acesso de 7 dias</span>
+              <span className="font-bold text-white">Acesso por 7 dias</span>
               <span className="text-xl font-black text-lime-400">{PASS_PRICE_LABEL}</span>
             </div>
             <p className="text-neutral-400 leading-relaxed">
-              Pagamento único (sem cobrança automática recorrente): candidate-se à vontade a turnos e vagas durante 7 dias. Após o prazo, basta ativar um novo passe de {PASS_PRICE_LABEL} se quiser continuar.
+              Pagamento único (sem renovação automática): candidate-se à vontade a turnos e vagas durante 7 dias.
             </p>
-            <p className="text-[11px] text-neutral-500">
-              Cadastro, login e navegação continuam 100% gratuitos. Empresas também não pagam.
+            <p className="text-[11px] text-neutral-500 leading-relaxed">
+              Processado via Appmax em nome do titular da conta/loja Turnlevel. A liberação ocorre após a confirmação do pagamento.
             </p>
           </div>
 
-          <div className="space-y-2.5">
-            <a
-              href={APPMAX_CHECKOUT_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block w-full text-center bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
-            >
-              Pagar {PASS_PRICE_LABEL} na Appmax (7 dias) →
-            </a>
+          <button
+            type="button"
+            onClick={handleOpenAppmaxCheckout}
+            className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
+          >
+            Pagar {PASS_PRICE_LABEL} na Appmax (7 dias) →
+          </button>
 
-            <button
-              type="button"
-              disabled={checkingPass}
-              onClick={handleRefreshPassStatus}
-              className="w-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs py-3 rounded-xl border border-neutral-800 transition"
-            >
-              {checkingPass ? 'Verificando passe...' : 'Já paguei — verificar liberação'}
-            </button>
-
-            <button
-              type="button"
-              disabled={activatingPassTest}
-              onClick={handleActivateSevenDayPass}
-              className="w-full bg-lime-400/15 hover:bg-lime-400/25 text-lime-400 border border-lime-400/40 font-extrabold text-xs py-3 rounded-xl transition"
-            >
-              {activatingPassTest
-                ? 'Ativando passe de 7 dias...'
-                : 'Ativar Passe de 7 Dias Agora (Teste / Sem Webhook)'}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={checkingPass}
+            onClick={handleRefreshPassStatus}
+            className="w-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs py-3 rounded-xl border border-neutral-800 transition"
+          >
+            {checkingPass ? 'Verificando pagamento...' : 'Já paguei — verificar liberação'}
+          </button>
         </div>
       </div>
     )
