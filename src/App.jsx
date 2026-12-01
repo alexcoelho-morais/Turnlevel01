@@ -52,10 +52,21 @@ function sanitizeToken(rawToken) {
   return toSafeAsciiHeaderValue(cleaned)
 }
 
+function toLatin1ByteString(value) {
+  return String(value ?? '')
+    .replace(/[^\x00-\xFF]/g, '')
+    .trim()
+}
+
 async function requestPixPassFromEdge(payload, accessToken) {
-  const baseUrl = toSafeAsciiHeaderValue(SUPABASE_FUNCTIONS_URL).replace(/\/+$/, '')
-  const anonKey = toSafeAsciiHeaderValue(SUPABASE_PUBLIC_KEY)
-  const cleanToken = sanitizeToken(accessToken)
+  const baseUrl = String(SUPABASE_FUNCTIONS_URL || '')
+    .replace(/[^\x21-\x7E]/g, '')
+    .replace(/\/+$/, '')
+
+  const anonKey = toLatin1ByteString(SUPABASE_PUBLIC_KEY).replace(/\s+/g, '')
+  const cleanToken = toLatin1ByteString(accessToken)
+    .replace(/^Bearer\s+/i, '')
+    .replace(/\s+/g, '')
 
   if (!baseUrl || !anonKey) {
     throw new Error('Configuração do Supabase ausente ou inválida (URL ou Anon Key).')
@@ -64,12 +75,12 @@ async function requestPixPassFromEdge(payload, accessToken) {
   const url = `${baseUrl}/functions/v1/passe-mercado-pago`
 
   const safeHeaders = {
-    'Content-Type': 'application/json',
+    'Content-Type': toLatin1ByteString('application/json'),
     apikey: anonKey
   }
 
   if (cleanToken) {
-    safeHeaders.Authorization = `Bearer ${cleanToken}`
+    safeHeaders.Authorization = toLatin1ByteString(`Bearer ${cleanToken}`)
   }
 
   let response
@@ -82,11 +93,43 @@ async function requestPixPassFromEdge(payload, accessToken) {
   } catch (fetchErr) {
     const msg = String(fetchErr?.message || fetchErr || 'Erro de rede')
     if (msg.toLowerCase().includes('bytestring')) {
-      throw new Error(
-        `ByteString inválido ao montar requisição (url=${url}, keyLen=${anonKey.length}, hasToken=${Boolean(cleanToken)}).`
-      )
+      const checks = Object.entries(safeHeaders).map(([k, v]) => {
+        try {
+          new Headers({ [k]: v })
+          return `${k}:ok(${v.length})`
+        } catch {
+          return `${k}:fail(${v.length})`
+        }
+      })
+      throw new Error(`ByteString inválido em [${checks.join(', ')}] na URL ${url}.`)
     }
     throw new Error(msg)
+  }
+
+  const rawBody = await response.text()
+  let data = {}
+  try {
+    data = rawBody ? JSON.parse(rawBody) : {}
+  } catch {
+    data = { ok: false, erro: rawBody || `Erro HTTP ${response.status}` }
+  }
+
+  if (!response.ok) {
+    return {
+      data,
+      error: {
+        message:
+          data?.erro ||
+          data?.message ||
+          data?.error ||
+          `Falha ao gerar Pix (HTTP ${response.status})`
+      }
+    }
+  }
+
+  return { data, error: null }
+}
+
   }
 
   const rawBody = await response.text()
