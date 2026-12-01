@@ -6,6 +6,28 @@ const VAPID_PUBLIC_KEY =
 
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
 
+const APPMAX_CHECKOUT_URL = 'https://pay.finaliza.shop/pl/ec0d9a81c3'
+const PASS_PRICE_LABEL = 'R$ 9,47'
+const PASS_PRICE_NUMBER = 9.47
+const PASS_DURATION_DAYS = 7
+
+function isWorkerPassActive(passExpiresAt) {
+  if (!passExpiresAt) return false
+  const expiryTime = new Date(passExpiresAt).getTime()
+  return Number.isFinite(expiryTime) && expiryTime > Date.now()
+}
+
+function formatPassExpiration(passExpiresAt) {
+  if (!passExpiresAt) return ''
+  return new Date(passExpiresAt).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
 function formatShiftHoursMask(rawValue) {
   const digits = (rawValue || '').replace(/\D/g, '').slice(0, 8)
   if (digits.length <= 2) return digits
@@ -213,6 +235,11 @@ export default function App() {
   const [pushEnabled, setPushEnabled] = useState(false)
   const [showPushPromptModal, setShowPushPromptModal] = useState(false)
 
+  const [showPassModal, setShowPassModal] = useState(false)
+  const [pendingShiftId, setPendingShiftId] = useState(null)
+  const [checkingPass, setCheckingPass] = useState(false)
+  const [activatingPassTest, setActivatingPassTest] = useState(false)
+
   const [authView, setAuthView] = useState('welcome')
   const [howItWorksTab, setHowItWorksTab] = useState('worker')
   const [signupStep, setSignupStep] = useState(1)
@@ -291,6 +318,7 @@ export default function App() {
       TEST_MASTER_EMAILS.map((e) => e.toLowerCase()).includes(session.user.email.toLowerCase())
   )
   const activeRole = profile?.role || role
+  const passActive = isWorkerPassActive(profile?.pass_expires_at)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
@@ -1006,8 +1034,8 @@ export default function App() {
     }
   }
 
-  async function handleApply(shiftId) {
-    if (!session) return
+  async function submitShiftApplication(shiftId) {
+    if (!session || !shiftId) return
     const targetShift = shifts.find((s) => s.id === shiftId) || selectedShiftModal
 
     const { error } = await supabase.from('shift_applications').insert([
@@ -1036,8 +1064,132 @@ export default function App() {
 
       alert('Candidatura enviada com sucesso.')
       setSelectedShiftModal(null)
+      setPendingShiftId(null)
+      setShowPassModal(false)
       fetchApplications(profile)
     }
+  }
+
+  async function handleApply(shiftId) {
+    if (!session) return
+
+    if (activeRole === 'worker') {
+      let currentExpiry = profile?.pass_expires_at || null
+      try {
+        const { data: freshProfile } = await supabase
+          .from('profiles')
+          .select('pass_expires_at')
+          .eq('id', session.user.id)
+          .single()
+        if (freshProfile) {
+          currentExpiry = freshProfile.pass_expires_at
+          setProfile((prev) => (prev ? { ...prev, pass_expires_at: currentExpiry } : prev))
+        }
+      } catch (err) {
+        console.error('Erro ao checar passe:', err)
+      }
+
+      if (!isWorkerPassActive(currentExpiry)) {
+        setPendingShiftId(shiftId)
+        setShowPassModal(true)
+        return
+      }
+    }
+
+    await submitShiftApplication(shiftId)
+  }
+
+  async function handleRefreshPassStatus() {
+    if (!session) return
+    setCheckingPass(true)
+    try {
+      const { data: freshProfile } = await supabase
+        .from('profiles')
+        .select('pass_expires_at')
+        .eq('id', session.user.id)
+        .single()
+
+      const nextExpiry = freshProfile?.pass_expires_at || null
+      setProfile((prev) => (prev ? { ...prev, pass_expires_at: nextExpiry } : prev))
+
+      if (isWorkerPassActive(nextExpiry)) {
+        const targetShift = pendingShiftId
+        setShowPassModal(false)
+        setPendingShiftId(null)
+        alert(`Passe de 7 dias ativo até ${formatPassExpiration(nextExpiry)}!`)
+        if (targetShift) {
+          await submitShiftApplication(targetShift)
+        }
+      } else {
+        alert(
+          'Passe ainda não ativo no perfil. Após concluir o pagamento na Appmax, aguarde ou use a ativação do passe.'
+        )
+      }
+    } catch (err) {
+      console.error('Erro ao verificar passe:', err)
+      alert('Não foi possível verificar o passe agora.')
+    }
+    setCheckingPass(false)
+  }
+
+  async function handleActivateSevenDayPass() {
+    if (!session) return
+    setActivatingPassTest(true)
+    try {
+      const now = new Date()
+      const currentExpiry = profile?.pass_expires_at ? new Date(profile.pass_expires_at) : null
+      const baseDate = currentExpiry && currentExpiry > now ? currentExpiry : now
+      const grantedUntil = new Date(
+        baseDate.getTime() + PASS_DURATION_DAYS * 24 * 60 * 60 * 1000
+      ).toISOString()
+
+      const orderId = `pass_${session.user.id.slice(0, 8)}_${Date.now()}`
+
+      const { error: paymentError } = await supabase.from('pass_payments').insert([
+        {
+          user_id: session.user.id,
+          payer_email: session.user.email || email || null,
+          payer_cpf: (profile?.cpf || cpf || '').replace(/\D/g, '') || null,
+          provider: 'appmax',
+          provider_order_id: orderId,
+          amount: PASS_PRICE_NUMBER,
+          status: 'approved',
+          granted_until: grantedUntil
+        }
+      ])
+
+      if (paymentError) {
+        console.warn('Aviso pass_payments:', paymentError.message)
+      }
+
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .update({ pass_expires_at: grantedUntil })
+        .eq('id', session.user.id)
+
+      if (profileError) {
+        alert('Erro ao ativar passe: ' + profileError.message)
+        setActivatingPassTest(false)
+        return
+      }
+
+      setProfile((prev) => (prev ? { ...prev, pass_expires_at: grantedUntil } : prev))
+      const targetShift = pendingShiftId
+      setShowPassModal(false)
+      setPendingShiftId(null)
+
+      alert(
+        `Passe de 7 dias ativado até ${formatPassExpiration(grantedUntil)}! Candidaturas ilimitadas liberadas.`
+      )
+
+      if (targetShift) {
+        await submitShiftApplication(targetShift)
+      }
+    } catch (err) {
+      console.error('Erro ao ativar passe:', err)
+      alert('Erro ao ativar o passe de 7 dias.')
+    }
+    setActivatingPassTest(false)
   }
 
   async function handleApplicationStatus(appId, shiftId, newStatus) {
@@ -1127,6 +1279,90 @@ export default function App() {
       setReviewModalApp(null)
       fetchAllReviews()
     }
+  }
+
+  const renderPassModal = () => {
+    if (!showPassModal) return null
+    return (
+      <div
+        className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4"
+        onClick={() => {
+          setShowPassModal(false)
+          setPendingShiftId(null)
+        }}
+      >
+        <div
+          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex justify-between items-start gap-2 border-b border-neutral-800 pb-3">
+            <div>
+              <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400 text-black px-2.5 py-0.5 rounded-full">
+                Passe de 7 Dias • Candidaturas Ilimitadas
+              </span>
+              <h3 className="font-extrabold text-white text-lg mt-1.5">
+                Passe TurnLevel — {PASS_PRICE_LABEL} por 7 dias
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPassModal(false)
+                setPendingShiftId(null)
+              }}
+              aria-label="Fechar"
+              className="w-8 h-8 rounded-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold flex items-center justify-center shrink-0"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-2 text-xs text-neutral-300">
+            <div className="flex items-baseline justify-between">
+              <span className="font-bold text-white">Acesso de 7 dias</span>
+              <span className="text-xl font-black text-lime-400">{PASS_PRICE_LABEL}</span>
+            </div>
+            <p className="text-neutral-400 leading-relaxed">
+              Pagamento único (sem cobrança automática recorrente): candidate-se à vontade a turnos e vagas durante 7 dias. Após o prazo, basta ativar um novo passe de {PASS_PRICE_LABEL} se quiser continuar.
+            </p>
+            <p className="text-[11px] text-neutral-500">
+              Cadastro, login e navegação continuam 100% gratuitos. Empresas também não pagam.
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            <a
+              href={APPMAX_CHECKOUT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block w-full text-center bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
+            >
+              Pagar {PASS_PRICE_LABEL} na Appmax (7 dias) →
+            </a>
+
+            <button
+              type="button"
+              disabled={checkingPass}
+              onClick={handleRefreshPassStatus}
+              className="w-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs py-3 rounded-xl border border-neutral-800 transition"
+            >
+              {checkingPass ? 'Verificando passe...' : 'Já paguei — verificar liberação'}
+            </button>
+
+            <button
+              type="button"
+              disabled={activatingPassTest}
+              onClick={handleActivateSevenDayPass}
+              className="w-full bg-lime-400/15 hover:bg-lime-400/25 text-lime-400 border border-lime-400/40 font-extrabold text-xs py-3 rounded-xl transition"
+            >
+              {activatingPassTest
+                ? 'Ativando passe de 7 dias...'
+                : 'Ativar Passe de 7 Dias Agora (Teste / Sem Webhook)'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   const renderPushPromptModal = () => {
@@ -1814,6 +2050,11 @@ export default function App() {
               <p className="text-xs font-bold text-white leading-tight">{profile?.full_name || fullName}</p>
               <p className="text-[11px] text-lime-400 font-medium">
                 {myReputation.avg ? `★ ${myReputation.avg} • ` : ''}
+                {activeRole === 'worker'
+                  ? passActive
+                    ? `Passe 7d até ${formatPassExpiration(profile?.pass_expires_at)} • `
+                    : `Passe ${PASS_PRICE_LABEL}/7d • `
+                  : ''}
                 {profile?.city || city || 'Sem cidade'}
               </p>
             </div>
@@ -1842,6 +2083,30 @@ export default function App() {
           <p className="text-sm text-neutral-400 text-center py-10">A carregar dados...</p>
         ) : (
           <>
+            {activeRole === 'worker' && (
+              <div className="bg-[#111111] border border-lime-400/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-extrabold text-white">
+                    {passActive
+                      ? `Passe de 7 dias ativo até ${formatPassExpiration(profile?.pass_expires_at)}`
+                      : `Passe TurnLevel: ${PASS_PRICE_LABEL} por 7 dias de candidaturas ilimitadas`}
+                  </p>
+                  <p className="text-[11px] text-neutral-400">
+                    {passActive
+                      ? 'Você pode se candidatar a turnos e vagas sem limite durante o período ativo.'
+                      : 'Pagamento único (sem recorrência). Cadastro, login e visualização continuam grátis.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPassModal(true)}
+                  className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition shrink-0"
+                >
+                  {passActive ? 'Ver / Renovar' : `Ativar (${PASS_PRICE_LABEL})`}
+                </button>
+              </div>
+            )}
+
             {!pushEnabled && (
               <div className="bg-[#111111] border border-lime-400/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
                 <div>
@@ -2408,6 +2673,31 @@ export default function App() {
 
             {activeTab === 'profile' && (
               <div className="space-y-6">
+                {activeRole === 'worker' && (
+                  <section className="bg-[#111111] border border-lime-400/40 rounded-3xl p-5 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400 text-black px-2.5 py-0.5 rounded-full">
+                        Passe 7 Dias • {PASS_PRICE_LABEL}
+                      </span>
+                      <h2 className="text-sm font-bold text-white mt-1.5">
+                        {passActive
+                          ? `Ativo até ${formatPassExpiration(profile?.pass_expires_at)}`
+                          : 'Passe de candidaturas ilimitadas inativo'}
+                      </h2>
+                      <p className="text-xs text-neutral-400">
+                        Pagamento único por 7 dias de candidaturas (sem renovação automática).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPassModal(true)}
+                      className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition shrink-0"
+                    >
+                      {passActive ? 'Gerenciar' : `Ativar ${PASS_PRICE_LABEL}`}
+                    </button>
+                  </section>
+                )}
+
                 <section className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 flex items-center justify-between gap-3">
                   <div>
                     <h2 className="text-sm font-bold text-white">Atalho na Tela Inicial</h2>
@@ -3113,6 +3403,7 @@ export default function App() {
         </div>
       )}
 
+      {renderPassModal()}
       {renderPushPromptModal()}
       {renderInstallGuideModal()}
       {renderLegalModal()}
