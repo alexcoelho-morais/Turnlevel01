@@ -1,262 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect } from 'react'
 import { supabase } from './supabaseClient'
 
 const VAPID_PUBLIC_KEY =
   'BKVSS2H3oGVbJKXVePdGR8R6pB_oTDV-XkP14Q_OnTVh5UU01G_e_9RcFXnDBDQP1o-ev29WksUG5wOJSN2PMxQ'
 
-const SUPABASE_FUNCTIONS_URL = String(import.meta.env.VITE_SUPABASE_URL || '')
-  .replace(/[^\x20-\x7E]/g, '')
-  .trim()
-  .replace(/\/+$/, '')
-
-const SUPABASE_PUBLIC_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY || '')
-  .replace(/[^\x20-\x7E]/g, '')
-  .trim()
-
-const MP_PUBLIC_KEY = String(
-  import.meta.env.VITE_MP_PUBLIC_KEY ||
-    'APP_USR-fe6d10cd-f933-445c-93c8-ab44ee8ade6c'
-).trim()
-const PASS_AMOUNT = 9.47
-
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
-
-function cleanAsciiOnly(input) {
-  return String(input ?? '')
-    .replace(/[^\x20-\x7E]/g, '')
-    .trim()
-}
-
-function sanitizeByteString(value) {
-  return cleanAsciiOnly(value)
-}
-
-function toSafeAsciiHeaderValue(value) {
-  const cleaned = cleanAsciiOnly(value).replace(/\s+/g, '')
-  if (!cleaned || !/^[\x21-\x7E]+$/.test(cleaned)) {
-    return ''
-  }
-  return cleaned
-}
-
-function sanitizeToken(rawToken) {
-  const cleaned = cleanAsciiOnly(rawToken)
-    .replace(/^Bearer\s+/i, '')
-    .replace(/\s+/g, '')
-    .trim()
-
-  const parts = cleaned.split('.')
-  if (parts.length !== 3 || parts.some((p) => p.length === 0)) {
-    return ''
-  }
-  return toSafeAsciiHeaderValue(cleaned)
-}
-
-function toLatin1ByteString(value) {
-  return String(value ?? '')
-    .replace(/[^\x00-\xFF]/g, '')
-    .trim()
-}
-
-async function requestPixPassFromEdge(payload, accessToken) {
-  const baseUrl = String(SUPABASE_FUNCTIONS_URL || '')
-    .replace(/[^\x21-\x7E]/g, '')
-    .replace(/\/+$/, '')
-
-  const anonKey = toLatin1ByteString(SUPABASE_PUBLIC_KEY).replace(/\s+/g, '')
-  const cleanToken = toLatin1ByteString(accessToken)
-    .replace(/^Bearer\s+/i, '')
-    .replace(/\s+/g, '')
-
-  if (!baseUrl || !anonKey) {
-    throw new Error('Configuração do Supabase ausente ou inválida (URL ou Anon Key).')
-  }
-
-  const url = `${baseUrl}/functions/v1/passe-mercado-pago`
-
-  const safeHeaders = {
-    'Content-Type': toLatin1ByteString('application/json'),
-    apikey: anonKey
-  }
-
-  if (cleanToken) {
-    safeHeaders.Authorization = toLatin1ByteString(`Bearer ${cleanToken}`)
-  }
-
-  let response
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: safeHeaders,
-      body: JSON.stringify(payload)
-    })
-  } catch (fetchErr) {
-    const msg = String(fetchErr?.message || fetchErr || 'Erro de rede')
-    if (msg.toLowerCase().includes('bytestring')) {
-      const checks = Object.entries(safeHeaders).map(([k, v]) => {
-        try {
-          new Headers({ [k]: v })
-          return `${k}:ok(${v.length})`
-        } catch {
-          return `${k}:fail(${v.length})`
-        }
-      })
-      throw new Error(`ByteString inválido em [${checks.join(', ')}] na URL ${url}.`)
-    }
-    throw new Error(msg)
-  }
-
-  const rawBody = await response.text()
-  let data = {}
-  try {
-    data = rawBody ? JSON.parse(rawBody) : {}
-  } catch {
-    data = { ok: false, erro: rawBody || `Erro HTTP ${response.status}` }
-  }
-
-  if (!response.ok) {
-    return {
-      data,
-      error: {
-        message:
-          data?.erro ||
-          data?.message ||
-          data?.error ||
-          `Falha ao gerar Pix (HTTP ${response.status})`
-      }
-    }
-  }
-
-  return { data, error: null }
-}
-
-  }
-
-  const rawBody = await response.text()
-  let data = {}
-  try {
-    data = rawBody ? JSON.parse(rawBody) : {}
-  } catch {
-    data = { ok: false, erro: rawBody || `Erro HTTP ${response.status}` }
-  }
-
-  if (!response.ok) {
-    return {
-      data,
-      error: {
-        message:
-          data?.erro ||
-          data?.message ||
-          data?.error ||
-          `Falha ao gerar Pix (HTTP ${response.status})`
-      }
-    }
-  }
-
-  return { data, error: null }
-}
-
-async function invokeMercadoPagoPass(payload, accessToken) {
-  const safeBaseUrl = toSafeAsciiHeaderValue(SUPABASE_FUNCTIONS_URL).replace(/\/+$/, '')
-  const safeApiKey = toSafeAsciiHeaderValue(SUPABASE_PUBLIC_KEY)
-
-  if (!safeBaseUrl || !safeApiKey) {
-    throw new Error(
-      'Configuração do Supabase ausente ou inválida na Vercel (VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY).'
-    )
-  }
-
-  const endpoint = `${safeBaseUrl}/functions/v1/passe-mercado-pago`
-  const cleanAuthToken = sanitizeToken(accessToken)
-
-  const headers = {
-    'Content-Type': 'application/json',
-    apikey: safeApiKey
-  }
-
-  if (cleanAuthToken) {
-    headers.Authorization = `Bearer ${cleanAuthToken}`
-  }
-
-  let response
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload)
-    })
-  } catch (fetchErr) {
-    const msg = String(fetchErr?.message || fetchErr || 'Erro de rede')
-    if (msg.toLowerCase().includes('bytestring')) {
-      throw new Error(
-        `ByteString inválido ao montar requisição (endpoint=${endpoint}, apikeyLen=${safeApiKey.length}, hasAuth=${Boolean(cleanAuthToken)}).`
-      )
-    }
-    throw new Error(msg)
-  }
-
-  const rawText = await response.text()
-  let parsed = null
-  try {
-    parsed = rawText ? JSON.parse(rawText) : {}
-  } catch {
-    parsed = { ok: false, erro: rawText || `Erro HTTP ${response.status}` }
-  }
-
-  if (!response.ok) {
-    return {
-      data: parsed,
-      error: {
-        message:
-          parsed?.erro ||
-          parsed?.message ||
-          parsed?.error ||
-          `Erro HTTP ${response.status} ao chamar passe-mercado-pago`
-      }
-    }
-  }
-
-  return { data: parsed, error: null }
-}
-
-function loadMercadoPagoSdk() {
-  return new Promise((resolve, reject) => {
-    if (window.MercadoPago) {
-      resolve(window.MercadoPago)
-      return
-    }
-    const existingScript = document.querySelector('script[data-mp-sdk="true"]')
-    if (existingScript) {
-      existingScript.addEventListener('load', () => resolve(window.MercadoPago))
-      existingScript.addEventListener('error', () =>
-        reject(new Error('Falha ao carregar SDK do Mercado Pago.'))
-      )
-      return
-    }
-    const script = document.createElement('script')
-    script.src = 'https://sdk.mercadopago.com/js/v2'
-    script.async = true
-    script.dataset.mpSdk = 'true'
-    script.onload = () => {
-      if (window.MercadoPago) resolve(window.MercadoPago)
-      else reject(new Error('SDK do Mercado Pago indisponível.'))
-    }
-    script.onerror = () =>
-      reject(new Error('Não foi possível carregar o script do Mercado Pago.'))
-    document.body.appendChild(script)
-  })
-}
-
-function urlBase64ToUint8Array(base64String) {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
-  const rawData = window.atob(base64)
-  const outputArray = new Uint8Array(rawData.length)
-  for (let i = 0; i < rawData.length; ++i) {
-    outputArray[i] = rawData.charCodeAt(i)
-  }
-  return outputArray
-}
 
 function formatShiftHoursMask(rawValue) {
   const digits = (rawValue || '').replace(/\D/g, '').slice(0, 8)
@@ -367,6 +115,17 @@ async function geocodeAddressText(street, neighborhood, city, stateUf) {
   return { latitude: null, longitude: null }
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const rawData = window.atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i)
+  }
+  return outputArray
+}
+
 const BRAZIL_DDDS = [
   '11', '12', '13', '14', '15', '16', '17', '18', '19',
   '21', '22', '24', '27', '28',
@@ -444,24 +203,11 @@ function TurnLevelLogo({ size = 'md', animated = false }) {
   )
 }
 
-function TurnLevelApp() {
+export default function App() {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loadingProfile, setLoadingProfile] = useState(false)
   const [activeTab, setActiveTab] = useState('shifts')
-  const [buyingPass, setBuyingPass] = useState(false)
-
-  const [showPassModal, setShowPassModal] = useState(false)
-  const [checkoutTab, setCheckoutTab] = useState('pix')
-  const [pixCpfInput, setPixCpfInput] = useState('')
-  const [brickLoading, setBrickLoading] = useState(false)
-  const [checkoutError, setCheckoutError] = useState('')
-  const [checkoutInfo, setCheckoutInfo] = useState('')
-  const [paymentFeedback, setPaymentFeedback] = useState(null)
-  const [copiedPix, setCopiedPix] = useState(false)
-  const brickControllerRef = useRef(null)
-  const sessionRef = useRef(null)
-  const profileRef = useRef(null)
 
   const [pushLoading, setPushLoading] = useState(false)
   const [pushEnabled, setPushEnabled] = useState(false)
@@ -540,43 +286,23 @@ function TurnLevelApp() {
   const [workSchedule, setWorkSchedule] = useState('Segunda a Sábado')
   const [salaryPeriod, setSalaryPeriod] = useState('/ mês')
 
-  sessionRef.current = session
-  profileRef.current = profile
-
   const isMasterTester = Boolean(
     session?.user?.email &&
       TEST_MASTER_EMAILS.map((e) => e.toLowerCase()).includes(session.user.email.toLowerCase())
   )
   const activeRole = profile?.role || role
 
-  const hasActivePass = Boolean(
-    isMasterTester ||
-      (profile?.passe_expira_em && new Date(profile.passe_expira_em) > new Date())
-  )
-
   useEffect(() => {
-    let active = true
-
-    async function initAuth() {
-      try {
-        const res = await supabase.auth.getSession()
-        const currentSession = res?.data?.session || null
-        if (!active) return
-        setSession(currentSession)
-        if (currentSession) {
-          await loadUserData(currentSession.user.id)
-        } else {
-          await fetchShifts('', '')
-        }
-      } catch (err) {
-        console.error('Erro ao obter sessão inicial:', err)
+    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
+      setSession(currentSession)
+      if (currentSession) {
+        loadUserData(currentSession.user.id)
+      } else {
+        fetchShifts('', '')
       }
-    }
+    })
 
-    initAuth()
-
-    const authListener = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!active) return
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
       if (nextSession) {
         loadUserData(nextSession.user.id)
@@ -586,30 +312,8 @@ function TurnLevelApp() {
       }
     })
 
-    return () => {
-      active = false
-      try {
-        authListener?.data?.subscription?.unsubscribe?.()
-      } catch (err) {
-        console.error('Erro ao cancelar assinatura de auth:', err)
-      }
-    }
+    return () => subscription.unsubscribe()
   }, [])
-
-  useEffect(() => {
-    if (!session?.user?.id) return
-    const handleReturnFocus = () => {
-      if (document.visibilityState === 'visible') {
-        loadUserData(session.user.id)
-      }
-    }
-    window.addEventListener('focus', handleReturnFocus)
-    document.addEventListener('visibilitychange', handleReturnFocus)
-    return () => {
-      window.removeEventListener('focus', handleReturnFocus)
-      document.removeEventListener('visibilitychange', handleReturnFocus)
-    }
-  }, [session?.user?.id])
 
   useEffect(() => {
     if (!session || !('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -621,7 +325,7 @@ function TurnLevelApp() {
     async function checkPushSubscription() {
       try {
         const reg = await navigator.serviceWorker.ready
-        const sub = await reg?.pushManager?.getSubscription?.()
+        const sub = await reg.pushManager.getSubscription()
         if (cancelled) return
         if (sub && Notification.permission === 'granted') {
           setPushEnabled(true)
@@ -643,467 +347,6 @@ function TurnLevelApp() {
     }
   }, [session])
 
-  useEffect(() => {
-    if (!showPassModal || checkoutTab !== 'card' || paymentFeedback) return
-
-    let cancelled = false
-    let fallbackTimer = null
-
-    async function unmountBrickSafely(ctrl) {
-      if (!ctrl || typeof ctrl.unmount !== 'function') return
-      try {
-        await ctrl.unmount()
-      } catch (err) {
-        console.error('Erro ao desmontar Brick:', err)
-      }
-    }
-
-    async function mountCardBrick() {
-      setBrickLoading(true)
-      setCheckoutError('')
-
-      fallbackTimer = setTimeout(() => {
-        if (!cancelled) {
-          setBrickLoading(false)
-          setCheckoutError(
-            'O formulário do cartão demorou para responder. Verifique sua chave pública do Mercado Pago ou tente novamente.'
-          )
-        }
-      }, 6000)
-
-      try {
-        const MercadoPagoClass = await loadMercadoPagoSdk()
-        if (cancelled) return
-
-        const container = document.getElementById('turnlevel-mp-card-brick')
-        if (!container) {
-          if (fallbackTimer) clearTimeout(fallbackTimer)
-          setBrickLoading(false)
-          return
-        }
-
-        container.innerHTML = ''
-
-        if (brickControllerRef.current) {
-          await unmountBrickSafely(brickControllerRef.current)
-          brickControllerRef.current = null
-        }
-
-        const mp = new MercadoPagoClass(MP_PUBLIC_KEY, { locale: 'pt-BR' })
-        const bricksBuilder = mp.bricks()
-
-        const payerEmail =
-          sessionRef.current?.user?.email ||
-          profileRef.current?.email ||
-          'cliente@turnlevel.app'
-
-        const controller = await bricksBuilder.create('payment', 'turnlevel-mp-card-brick', {
-          initialization: {
-            amount: PASS_AMOUNT,
-            payer: {
-              email: payerEmail
-            }
-          },
-          customization: {
-            visual: {
-              style: {
-                theme: 'dark',
-                customVariables: {
-                  textPrimaryColor: '#ffffff',
-                  textSecondaryColor: '#a3a3a3',
-                  inputBackgroundColor: '#050505',
-                  formBackgroundColor: '#111111',
-                  baseColor: '#a3e635',
-                  outlinePrimaryColor: '#a3e635',
-                  outlineSecondaryColor: '#262626',
-                  borderRadiusMedium: '12px',
-                  borderRadiusLarge: '16px'
-                }
-              },
-              hideFormTitle: true
-            },
-            paymentMethods: {
-              creditCard: 'all',
-              debitCard: 'all',
-              types: {
-                included: ['credit_card', 'debit_card']
-              },
-              maxInstallments: 1
-            }
-          },
-          callbacks: {
-            onReady: () => {
-              if (fallbackTimer) clearTimeout(fallbackTimer)
-              if (cancelled) return
-              setBrickLoading(false)
-              setCheckoutError('')
-              setTimeout(() => {
-                const containerEl = document.getElementById('turnlevel-mp-card-brick')
-                const firstRadio = containerEl?.querySelector('input[type="radio"]')
-                if (firstRadio && !firstRadio.checked) {
-                  firstRadio.click()
-                }
-              }, 120)
-            },
-            onSubmit: async ({ formData }) => {
-              setCheckoutError('')
-              setBuyingPass(true)
-
-              try {
-                let activeSession = sessionRef.current || null
-                try {
-                  const res = await supabase.auth.getSession()
-                  if (res?.data?.session) {
-                    activeSession = res.data.session
-                  }
-                } catch (err) {
-                  console.error('Erro ao atualizar sessão no cartão:', err)
-                }
-
-                const resolvedUserId =
-                  activeSession?.user?.id ||
-                  sessionRef.current?.user?.id ||
-                  profileRef.current?.id ||
-                  ''
-
-                if (!resolvedUserId) {
-                  setBuyingPass(false)
-                  setCheckoutError(
-                    'Sessão não encontrada. Toque em "Sair", entre novamente e tente pagar.'
-                  )
-                  return
-                }
-
-                const cleanToken = sanitizeToken(
-                  activeSession?.access_token || sessionRef.current?.access_token
-                )
-                const resolvedEmail = sanitizeByteString(
-                  activeSession?.user?.email ||
-                    sessionRef.current?.user?.email ||
-                    profileRef.current?.email ||
-                    payerEmail
-                )
-
-                const { data, error } = await invokeMercadoPagoPass(
-                  {
-                    user_id: resolvedUserId,
-                    payment_method_id: formData?.payment_method_id,
-                    token: formData?.token,
-                    installments: formData?.installments || 1,
-                    issuer_id: formData?.issuer_id,
-                    payer: formData?.payer || { email: resolvedEmail }
-                  },
-                  cleanToken
-                )
-
-                setBuyingPass(false)
-
-                if (error) {
-                  setCheckoutError(error.message || 'Erro de comunicação ao processar cartão.')
-                  return
-                }
-
-                if (!data?.ok) {
-                  setCheckoutError(data?.erro || 'Pagamento no cartão não autorizado.')
-                  return
-                }
-
-                if (data.status === 'approved') {
-                  await loadUserData(resolvedUserId)
-                  setPaymentFeedback({
-                    type: 'approved',
-                    status: data.status,
-                    paymentId: data.payment_id
-                  })
-                } else {
-                  setCheckoutError(
-                    `Status do pagamento: ${data.status}. Tente novamente ou use o Pix.`
-                  )
-                }
-              } catch (err) {
-                setBuyingPass(false)
-                setCheckoutError(err?.message || 'Erro inesperado ao processar cartão.')
-              }
-            },
-            onError: (err) => {
-              if (fallbackTimer) clearTimeout(fallbackTimer)
-              if (!cancelled) {
-                setBrickLoading(false)
-                setCheckoutError(err?.message || 'Erro ao carregar formulário do cartão.')
-              }
-            }
-          }
-        })
-
-        if (!cancelled) {
-          brickControllerRef.current = controller
-        } else {
-          await unmountBrickSafely(controller)
-        }
-      } catch (err) {
-        if (fallbackTimer) clearTimeout(fallbackTimer)
-        if (!cancelled) {
-          setBrickLoading(false)
-          setCheckoutError(err?.message || 'Erro ao iniciar checkout do cartão.')
-        }
-      }
-    }
-
-    mountCardBrick()
-
-    return () => {
-      cancelled = true
-      if (fallbackTimer) clearTimeout(fallbackTimer)
-      const currentController = brickControllerRef.current
-      brickControllerRef.current = null
-      if (currentController) {
-        ;(async () => {
-          await unmountBrickSafely(currentController)
-        })()
-      }
-    }
-  }, [showPassModal, checkoutTab, paymentFeedback])
-
-  function handleOpenPassModal() {
-    const resolvedUserId =
-      session?.user?.id || sessionRef.current?.user?.id || profile?.id || ''
-    if (!resolvedUserId) return
-    setSelectedShiftModal(null)
-    setSelectedWorkerModal(null)
-    setShowPushPromptModal(false)
-    setShowInstallGuide(false)
-    setLegalModal(null)
-
-    setCheckoutError('')
-    setCheckoutInfo('')
-    setPaymentFeedback(null)
-    setCopiedPix(false)
-    setCheckoutTab('pix')
-    const savedCpf = profile?.cpf || cpf || ''
-    setPixCpfInput(formatCpfMask(savedCpf))
-    setShowPassModal(true)
-  }
-
-  function handleClosePassModal() {
-    setShowPassModal(false)
-    setCheckoutError('')
-    setCheckoutInfo('')
-    setPaymentFeedback(null)
-    setCopiedPix(false)
-    setBuyingPass(false)
-  }
-
-  async function handleGeneratePixPayment(e) {
-    if (e) e.preventDefault()
-
-    let activeSession = sessionRef.current || session || null
-    try {
-      const res = await supabase.auth.getSession()
-      if (res?.data?.session) {
-        activeSession = res.data.session
-      }
-    } catch (err) {
-      console.error('Erro ao ler sessão para Pix:', err)
-    }
-
-    const resolvedUserId =
-      activeSession?.user?.id ||
-      sessionRef.current?.user?.id ||
-      profileRef.current?.id ||
-      ''
-
-    if (!resolvedUserId) {
-      setBuyingPass(false)
-      setCheckoutError(
-        'Sessão não encontrada. Toque em "Sair", entre novamente e tente gerar o Pix.'
-      )
-      return
-    }
-
-    const cleanCpf = (pixCpfInput || '').replace(/\D/g, '')
-    if (cleanCpf.length !== 11) {
-      setCheckoutError('Informe um CPF válido com 11 dígitos para gerar o Pix.')
-      return
-    }
-
-    setBuyingPass(true)
-    setCheckoutError('')
-    setCheckoutInfo('')
-
-    try {
-      if (!profile?.cpf && cleanCpf.length === 11) {
-        try {
-          await supabase
-            .from('profiles')
-            .update({ cpf: formatCpfMask(cleanCpf) })
-            .eq('id', resolvedUserId)
-        } catch (err) {
-          console.error('Erro ao atualizar CPF no perfil:', err)
-        }
-      }
-
-      const payerEmail =
-        cleanAsciiOnly(
-          activeSession?.user?.email ||
-            sessionRef.current?.user?.email ||
-            profileRef.current?.email ||
-            'cliente@turnlevel.app'
-        ) || 'cliente@turnlevel.app'
-
-      const cleanToken = sanitizeToken(
-        activeSession?.access_token || sessionRef.current?.access_token
-      )
-
-      const { data, error } = await requestPixPassFromEdge(
-        {
-          user_id: resolvedUserId,
-          payment_method_id: 'pix',
-          cpf: cleanCpf,
-          payer: {
-            email: payerEmail,
-            first_name: cleanAsciiOnly(profile?.full_name || fullName || 'Cliente') || 'Cliente',
-            identification: {
-              type: 'CPF',
-              number: cleanCpf
-            }
-          }
-        },
-        cleanToken
-      )
-
-      setBuyingPass(false)
-
-      if (error) {
-        setCheckoutError(error.message || 'Erro ao conectar com o servidor de pagamento.')
-        return
-      }
-
-      if (!data?.ok) {
-        const rawErr = String(data?.erro || '')
-        if (rawErr.toLowerCase().includes('unauthorized use of live credentials')) {
-          setCheckoutError(
-            'Sua conta do Mercado Pago ainda não liberou cobranças Pix em produção (Unauthorized use of live credentials). Verifique a ativação da conta e da chave Pix no painel do Mercado Pago ou pague com Cartão.'
-          )
-        } else {
-          setCheckoutError(rawErr || 'Não foi possível gerar o Pix.')
-        }
-        return
-      }
-
-      if (data.status === 'approved') {
-        await loadUserData(resolvedUserId)
-        setPaymentFeedback({
-          type: 'approved',
-          status: data.status,
-          paymentId: data.payment_id
-        })
-        return
-      }
-
-      if (!data.qr_code && !data.qr_code_base64) {
-        setCheckoutError(
-          'O Mercado Pago não retornou o QR Code Pix. Verifique a chave Pix cadastrada na conta Mercado Pago.'
-        )
-        return
-      }
-
-      setPaymentFeedback({
-        type: 'pix',
-        status: data.status || 'pending',
-        paymentId: data.payment_id,
-        qrCode: data.qr_code || '',
-        qrCodeBase64: data.qr_code_base64 || '',
-        ticketUrl: data.ticket_url || ''
-      })
-    } catch (err) {
-      setBuyingPass(false)
-      setCheckoutError(err?.message || 'Erro inesperado ao gerar Pix.')
-    }
-  }
-
-  async function handleCopyPixCode(code) {
-    if (!code) return
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopiedPix(true)
-      setTimeout(() => setCopiedPix(false), 3000)
-    } catch (err) {
-      console.error('Erro ao copiar código Pix:', err)
-      setCheckoutInfo('Toque no campo do código Pix para selecionar e copiar.')
-    }
-  }
-
-  async function handleCheckPassStatusAfterPix() {
-    let activeSession = sessionRef.current || session || null
-    try {
-      const res = await supabase.auth.getSession()
-      if (res?.data?.session) {
-        activeSession = res.data.session
-      }
-    } catch (err) {
-      console.error('Erro ao ler sessão para verificar Pix:', err)
-    }
-
-    const resolvedUserId =
-      activeSession?.user?.id ||
-      sessionRef.current?.user?.id ||
-      profileRef.current?.id ||
-      ''
-    const cleanToken = sanitizeToken(
-      activeSession?.access_token || sessionRef.current?.access_token
-    )
-
-    if (!resolvedUserId) return
-    setBuyingPass(true)
-    setCheckoutError('')
-    setCheckoutInfo('')
-
-    try {
-      if (paymentFeedback?.paymentId) {
-        const { data } = await invokeMercadoPagoPass(
-          {
-            user_id: resolvedUserId,
-            action: 'check_status',
-            payment_id: paymentFeedback.paymentId
-          },
-          cleanToken
-        )
-
-        if (data?.approved) {
-          await loadUserData(resolvedUserId)
-          setBuyingPass(false)
-          setPaymentFeedback({
-            type: 'approved',
-            status: 'approved',
-            paymentId: paymentFeedback.paymentId
-          })
-          return
-        }
-      }
-
-      await loadUserData(resolvedUserId)
-      setBuyingPass(false)
-
-      if (
-        profileRef.current?.passe_expira_em &&
-        new Date(profileRef.current.passe_expira_em) > new Date()
-      ) {
-        setPaymentFeedback({
-          type: 'approved',
-          status: 'approved',
-          paymentId: paymentFeedback?.paymentId
-        })
-      } else {
-        setCheckoutInfo(
-          'Pagamento ainda pendente. Assim que o banco confirmar o Pix, toque em verificar novamente.'
-        )
-      }
-    } catch (err) {
-      setBuyingPass(false)
-      setCheckoutError(err?.message || 'Erro ao verificar pagamento.')
-    }
-  }
-
   async function handleSwitchMasterRole(nextRole, currentProf = profile) {
     setRole(nextRole)
     const updatedProf = currentProf
@@ -1118,9 +361,7 @@ function TurnLevelApp() {
   }
 
   async function handleActivatePushNotifications() {
-    const resolvedUserId =
-      session?.user?.id || sessionRef.current?.user?.id || profile?.id || ''
-    if (!resolvedUserId) return
+    if (!session) return
 
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
       alert(
@@ -1161,7 +402,7 @@ function TurnLevelApp() {
 
       const { error } = await supabase.from('push_subscriptions').upsert(
         {
-          user_id: resolvedUserId,
+          user_id: session.user.id,
           endpoint,
           p256dh,
           auth
@@ -1193,28 +434,24 @@ function TurnLevelApp() {
 
   async function loadUserData(userId) {
     setLoadingProfile(true)
-    try {
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single()
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single()
 
-      if (prof) {
-        setProfile(prof)
-        fillProfileForm(prof)
-        const initialCity = prof.city || ''
-        setCityFilter(initialCity)
-        await Promise.all([
-          fetchShifts(initialCity, dayFilter),
-          fetchApplications(prof),
-          fetchAllReviews()
-        ])
-      } else {
-        await fetchShifts('', '')
-      }
-    } catch (err) {
-      console.error('Erro ao carregar dados do usuário:', err)
+    if (prof) {
+      setProfile(prof)
+      fillProfileForm(prof)
+      const initialCity = prof.city || ''
+      setCityFilter(initialCity)
+      await Promise.all([
+        fetchShifts(initialCity, dayFilter),
+        fetchApplications(prof),
+        fetchAllReviews()
+      ])
+    } else {
+      await fetchShifts('', '')
     }
     setLoadingProfile(false)
   }
@@ -1326,12 +563,8 @@ function TurnLevelApp() {
     e.preventDefault()
     setAuthLoading(true)
     setAuthError('')
-    try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) setAuthError(error.message)
-    } catch (err) {
-      setAuthError(err?.message || 'Erro ao fazer login.')
-    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) setAuthError(error.message)
     setAuthLoading(false)
   }
 
@@ -1344,17 +577,13 @@ function TurnLevelApp() {
     setAuthLoading(true)
     setAuthError('')
     setResetMessage('')
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin
-      })
-      if (error) {
-        setAuthError(error.message)
-      } else {
-        setResetMessage(`Enviamos um link de redefinição de senha para ${email}.`)
-      }
-    } catch (err) {
-      setAuthError(err?.message || 'Erro ao solicitar redefinição de senha.')
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin
+    })
+    if (error) {
+      setAuthError(error.message)
+    } else {
+      setResetMessage(`Enviamos um link de redefinição de senha para ${email}.`)
     }
     setAuthLoading(false)
   }
@@ -1380,70 +609,66 @@ function TurnLevelApp() {
       return
     }
 
-    try {
-      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { data: { full_name: fullName, role } }
-      })
+    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName, role } }
+    })
 
-      if (signUpError) {
-        setAuthError(signUpError.message)
+    if (signUpError) {
+      setAuthError(signUpError.message)
+      setAuthLoading(false)
+      return
+    }
+
+    const userId = signUpData?.user?.id
+    if (userId) {
+      const uploadedUrl = await uploadAvatar(userId)
+      const finalSkills = buildFinalSkillsString()
+      const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
+
+      let finalLat = latitude
+      let finalLon = longitude
+      if (!finalLat || !finalLon) {
+        const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
+        finalLat = coords.latitude
+        finalLon = coords.longitude
+      }
+
+      const profilePayload = {
+        id: userId,
+        full_name: fullName,
+        role,
+        phone_ddd: phoneDdd,
+        phone,
+        whatsapp_e164: whatsappE164,
+        bio,
+        avatar_url: uploadedUrl,
+        cnpj: role === 'company' ? cnpj : null,
+        sector: role === 'company' ? sector : null,
+        cpf: role === 'worker' ? cpf : null,
+        age: role === 'worker' && age ? parseInt(age, 10) : null,
+        skills: role === 'worker' ? finalSkills : null,
+        max_distance: role === 'worker' ? maxDistance : null,
+        cep,
+        state: stateUf,
+        city,
+        neighborhood,
+        address,
+        latitude: finalLat,
+        longitude: finalLon
+      }
+
+      await supabase.from('profiles').upsert(profilePayload)
+
+      if (!signUpData.session) {
+        setAuthView('verify_email')
         setAuthLoading(false)
         return
       }
 
-      const userId = signUpData?.user?.id
-      if (userId) {
-        const uploadedUrl = await uploadAvatar(userId)
-        const finalSkills = buildFinalSkillsString()
-        const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
-
-        let finalLat = latitude
-        let finalLon = longitude
-        if (!finalLat || !finalLon) {
-          const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
-          finalLat = coords.latitude
-          finalLon = coords.longitude
-        }
-
-        const profilePayload = {
-          id: userId,
-          full_name: fullName,
-          role,
-          phone_ddd: phoneDdd,
-          phone,
-          whatsapp_e164: whatsappE164,
-          bio,
-          avatar_url: uploadedUrl,
-          cnpj: role === 'company' ? cnpj : null,
-          sector: role === 'company' ? sector : null,
-          cpf: role === 'worker' ? cpf : null,
-          age: role === 'worker' && age ? parseInt(age, 10) : null,
-          skills: role === 'worker' ? finalSkills : null,
-          max_distance: role === 'worker' ? maxDistance : null,
-          cep,
-          state: stateUf,
-          city,
-          neighborhood,
-          address,
-          latitude: finalLat,
-          longitude: finalLon
-        }
-
-        await supabase.from('profiles').upsert(profilePayload)
-
-        if (!signUpData.session) {
-          setAuthView('verify_email')
-          setAuthLoading(false)
-          return
-        }
-
-        await loadUserData(userId)
-        setShowPushPromptModal(true)
-      }
-    } catch (err) {
-      setAuthError(err?.message || 'Erro ao concluir cadastro.')
+      await loadUserData(userId)
+      setShowPushPromptModal(true)
     }
     setAuthLoading(false)
   }
@@ -1460,69 +685,61 @@ function TurnLevelApp() {
 
     setAuthLoading(true)
 
-    try {
-      const uploadedUrl = await uploadAvatar(session.user.id)
-      const finalSkills = buildFinalSkillsString()
-      const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
+    const uploadedUrl = await uploadAvatar(session.user.id)
+    const finalSkills = buildFinalSkillsString()
+    const whatsappE164 = buildWhatsappE164(phoneDdd, phone)
 
-      let finalLat = latitude ?? profile?.latitude ?? null
-      let finalLon = longitude ?? profile?.longitude ?? null
-      if (!finalLat || !finalLon) {
-        const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
-        finalLat = coords.latitude
-        finalLon = coords.longitude
-      }
+    let finalLat = latitude ?? profile?.latitude ?? null
+    let finalLon = longitude ?? profile?.longitude ?? null
+    if (!finalLat || !finalLon) {
+      const coords = await geocodeAddressText(address, neighborhood, city, stateUf)
+      finalLat = coords.latitude
+      finalLon = coords.longitude
+    }
 
-      const updates = {
-        id: session.user.id,
-        role: currentRole,
-        full_name: fullName,
-        phone_ddd: phoneDdd,
-        phone,
-        whatsapp_e164: whatsappE164,
-        bio,
-        avatar_url: uploadedUrl,
-        cnpj: currentRole === 'company' ? cnpj : null,
-        sector: currentRole === 'company' ? sector : null,
-        cpf: currentRole === 'worker' ? cpf : null,
-        age: currentRole === 'worker' && age ? parseInt(age, 10) : null,
-        skills: currentRole === 'worker' ? finalSkills : null,
-        max_distance: currentRole === 'worker' ? maxDistance : null,
-        cep,
-        state: stateUf,
-        city,
-        neighborhood,
-        address,
-        latitude: finalLat,
-        longitude: finalLon
-      }
+    const updates = {
+      id: session.user.id,
+      role: currentRole,
+      full_name: fullName,
+      phone_ddd: phoneDdd,
+      phone,
+      whatsapp_e164: whatsappE164,
+      bio,
+      avatar_url: uploadedUrl,
+      cnpj: currentRole === 'company' ? cnpj : null,
+      sector: currentRole === 'company' ? sector : null,
+      cpf: currentRole === 'worker' ? cpf : null,
+      age: currentRole === 'worker' && age ? parseInt(age, 10) : null,
+      skills: currentRole === 'worker' ? finalSkills : null,
+      max_distance: currentRole === 'worker' ? maxDistance : null,
+      cep,
+      state: stateUf,
+      city,
+      neighborhood,
+      address,
+      latitude: finalLat,
+      longitude: finalLon
+    }
 
-      const { error } = await supabase.from('profiles').upsert(updates)
-      if (error) {
-        alert('Erro ao guardar: ' + error.message)
-      } else {
-        alert('Perfil guardado com sucesso!')
-        await loadUserData(session.user.id)
-      }
-    } catch (err) {
-      alert('Erro ao guardar perfil: ' + (err?.message || 'Tente novamente.'))
+    const { error } = await supabase.from('profiles').upsert(updates)
+    if (error) {
+      alert('Erro ao guardar: ' + error.message)
+    } else {
+      alert('Perfil guardado com sucesso!')
+      await loadUserData(session.user.id)
     }
     setAuthLoading(false)
   }
 
   async function fetchAllReviews() {
-    try {
-      const { data } = await supabase
-        .from('reviews')
-        .select(`
-          *,
-          reviewer:profiles!reviews_reviewer_id_fkey (full_name, role)
-        `)
-        .order('created_at', { ascending: false })
-      setAllReviews(data || [])
-    } catch (err) {
-      console.error('Erro ao buscar avaliações:', err)
-    }
+    const { data } = await supabase
+      .from('reviews')
+      .select(`
+        *,
+        reviewer:profiles!reviews_reviewer_id_fkey (full_name, role)
+      `)
+      .order('created_at', { ascending: false })
+    setAllReviews(data || [])
   }
 
   function getReputationStats(userId) {
@@ -1539,39 +756,35 @@ function TurnLevelApp() {
 
   async function fetchShifts(filterCity = cityFilter, filterDay = dayFilter) {
     setLoadingShifts(true)
-    try {
-      const { data, error } = await supabase
-        .from('shifts')
-        .select(`
-          *,
-          company:profiles!shifts_company_id_fkey (
-            id, full_name, avatar_url, sector, bio, phone_ddd, phone, city, state, neighborhood, address, cnpj
-          )
-        `)
-        .order('created_at', { ascending: false })
+    const { data, error } = await supabase
+      .from('shifts')
+      .select(`
+        *,
+        company:profiles!shifts_company_id_fkey (
+          id, full_name, avatar_url, sector, bio, phone_ddd, phone, city, state, neighborhood, address, cnpj
+        )
+      `)
+      .order('created_at', { ascending: false })
 
-      if (!error && data) {
-        let result = data
-        if (filterCity && filterCity.trim() !== '') {
-          const term = filterCity.trim().toLowerCase()
-          result = result.filter(
-            (s) =>
-              (s.city && s.city.toLowerCase().includes(term)) ||
-              (s.location && s.location.toLowerCase().includes(term)) ||
-              (s.shift_neighborhood && s.shift_neighborhood.toLowerCase().includes(term)) ||
-              (s.company?.city && s.company.city.toLowerCase().includes(term))
-          )
-        }
-        if (filterDay !== '' && activeTab === 'shifts') {
-          result = result.filter((s) => {
-            const d = new Date(s.shift_date)
-            return String(d.getDay()) === filterDay
-          })
-        }
-        setShifts(result)
+    if (!error && data) {
+      let result = data
+      if (filterCity && filterCity.trim() !== '') {
+        const term = filterCity.trim().toLowerCase()
+        result = result.filter(
+          (s) =>
+            (s.city && s.city.toLowerCase().includes(term)) ||
+            (s.location && s.location.toLowerCase().includes(term)) ||
+            (s.shift_neighborhood && s.shift_neighborhood.toLowerCase().includes(term)) ||
+            (s.company?.city && s.company.city.toLowerCase().includes(term))
+        )
       }
-    } catch (err) {
-      console.error('Erro ao buscar turnos:', err)
+      if (filterDay !== '' && activeTab === 'shifts') {
+        result = result.filter((s) => {
+          const d = new Date(s.shift_date)
+          return String(d.getDay()) === filterDay
+        })
+      }
+      setShifts(result)
     }
     setLoadingShifts(false)
   }
@@ -1579,44 +792,40 @@ function TurnLevelApp() {
   async function fetchApplications(currentProfile = profile) {
     if (!currentProfile) return
 
-    try {
-      if (currentProfile.role === 'worker') {
-        const { data } = await supabase
-          .from('shift_applications')
-          .select(`
+    if (currentProfile.role === 'worker') {
+      const { data } = await supabase
+        .from('shift_applications')
+        .select(`
+          *,
+          shift:shifts (
             *,
-            shift:shifts (
-              *,
-              company:profiles!shifts_company_id_fkey (id, full_name, city, neighborhood, avatar_url, bio, phone_ddd, phone, sector, cnpj)
-            )
-          `)
-          .eq('worker_id', currentProfile.id)
-          .order('created_at', { ascending: false })
-        setApplications(data || [])
-      } else {
-        const { data: myShifts } = await supabase
-          .from('shifts')
-          .select('id')
-          .eq('company_id', currentProfile.id)
-        const shiftIds = (myShifts || []).map((s) => s.id)
-        if (shiftIds.length === 0) {
-          setApplications([])
-          return
-        }
-
-        const { data } = await supabase
-          .from('shift_applications')
-          .select(`
-            *,
-            shift:shifts (*),
-            worker:profiles!shift_applications_worker_id_fkey (*)
-          `)
-          .in('shift_id', shiftIds)
-          .order('created_at', { ascending: false })
-        setApplications(data || [])
+            company:profiles!shifts_company_id_fkey (id, full_name, city, neighborhood, avatar_url, bio, phone_ddd, phone, sector, cnpj)
+          )
+        `)
+        .eq('worker_id', currentProfile.id)
+        .order('created_at', { ascending: false })
+      setApplications(data || [])
+    } else {
+      const { data: myShifts } = await supabase
+        .from('shifts')
+        .select('id')
+        .eq('company_id', currentProfile.id)
+      const shiftIds = (myShifts || []).map((s) => s.id)
+      if (shiftIds.length === 0) {
+        setApplications([])
+        return
       }
-    } catch (err) {
-      console.error('Erro ao buscar candidaturas:', err)
+
+      const { data } = await supabase
+        .from('shift_applications')
+        .select(`
+          *,
+          shift:shifts (*),
+          worker:profiles!shift_applications_worker_id_fkey (*)
+        `)
+        .in('shift_id', shiftIds)
+        .order('created_at', { ascending: false })
+      setApplications(data || [])
     }
   }
 
@@ -1799,10 +1008,6 @@ function TurnLevelApp() {
 
   async function handleApply(shiftId) {
     if (!session) return
-    if (!hasActivePass) {
-      handleOpenPassModal()
-      return
-    }
     const targetShift = shifts.find((s) => s.id === shiftId) || selectedShiftModal
 
     const { error } = await supabase.from('shift_applications').insert([
@@ -1924,288 +1129,8 @@ function TurnLevelApp() {
     }
   }
 
-  const renderPassCard = () => {
-    if (activeRole !== 'worker') return null
-
-    if (hasActivePass) {
-      const validLabel = profile?.passe_expira_em
-        ? `Válido até ${new Date(profile.passe_expira_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
-        : 'Passe liberado'
-      return (
-        <div className="bg-[#111111] border border-lime-400/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-          <div>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400 text-black px-2 py-0.5 rounded-full">
-              Passe 7 Dias Ativo
-            </span>
-            <p className="text-xs font-bold text-white mt-1.5">Candidaturas liberadas</p>
-            <p className="text-[11px] text-lime-400">{validLabel}</p>
-          </div>
-        </div>
-      )
-    }
-
-    return (
-      <div className="bg-[#111111] border border-lime-400/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400 text-black px-2.5 py-0.5 rounded-full">
-            Passe de 7 Dias • R$ 9,47
-          </span>
-          <p className="text-xs font-extrabold text-white pt-0.5">
-            Ative seu passe para candidatar-se a turnos e vagas
-          </p>
-          <p className="text-[11px] text-neutral-400">
-            Cadastro e perfil continuam gratuitos. O passe vale por 7 dias após aprovação.
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={buyingPass}
-          onClick={handleOpenPassModal}
-          className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-4 py-3 rounded-xl transition shrink-0"
-        >
-          Ativar Passe 7 Dias — R$ 9,47
-        </button>
-      </div>
-    )
-  }
-
-  const renderPassCheckoutModal = () => {
-    if (!showPassModal) return null
-
-    return (
-      <div
-        className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4"
-        onClick={handleClosePassModal}
-      >
-        <div
-          className="bg-[#111111] border border-lime-400/40 text-white rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex justify-between items-start gap-3 border-b border-neutral-800 pb-3.5">
-            <div>
-              <TurnLevelLogo size="md" />
-              <div className="flex items-center gap-2 mt-2.5">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400 text-black px-2.5 py-0.5 rounded-full">
-                  Passe de 7 Dias
-                </span>
-                <span className="text-sm font-black text-lime-400">
-                  R$ {formatCurrencyBRL(PASS_AMOUNT)}
-                </span>
-              </div>
-              <p className="text-[11px] text-neutral-400 mt-1.5">
-                Válido por 7 dias • Candidaturas ilimitadas • Sem recorrência automática
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleClosePassModal}
-              aria-label="Fechar checkout"
-              className="w-8 h-8 rounded-full bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-white font-bold flex items-center justify-center shrink-0"
-            >
-              ✕
-            </button>
-          </div>
-
-          {paymentFeedback?.type === 'approved' ? (
-            <div className="bg-[#050505] border border-lime-400/50 rounded-2xl p-5 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-lime-400 text-black font-black text-lg flex items-center justify-center mx-auto">
-                ✓
-              </div>
-              <h3 className="text-base font-extrabold text-white">Passe de 7 Dias Ativado</h3>
-              <p className="text-xs text-neutral-300 leading-relaxed">
-                Seu pagamento foi confirmado. Você já pode se candidatar a turnos e vagas no TurnLevel.
-              </p>
-              <button
-                type="button"
-                onClick={handleClosePassModal}
-                className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
-              >
-                Ver oportunidades →
-              </button>
-            </div>
-          ) : paymentFeedback?.type === 'pix' ? (
-            <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400/15 text-lime-400 border border-lime-400/30 px-2.5 py-0.5 rounded-full">
-                  Aguardando Pagamento Pix
-                </span>
-                <span className="text-xs font-black text-white">
-                  R$ {formatCurrencyBRL(PASS_AMOUNT)}
-                </span>
-              </div>
-
-              <p className="text-xs text-neutral-300 leading-relaxed">
-                Escaneie o QR Code ou copie o código Pix abaixo para concluir no aplicativo do seu banco.
-              </p>
-
-              {paymentFeedback.qrCodeBase64 && (
-                <div className="flex justify-center bg-white p-3 rounded-2xl w-fit mx-auto">
-                  <img
-                    src={`data:image/png;base64,${paymentFeedback.qrCodeBase64}`}
-                    alt="QR Code Pix"
-                    className="w-44 h-44 object-contain"
-                  />
-                </div>
-              )}
-
-              {paymentFeedback.qrCode && (
-                <div className="space-y-2">
-                  <label className="block text-[11px] text-neutral-400 font-semibold">
-                    Código Pix Copia e Cola
-                  </label>
-                  <input
-                    type="text"
-                    readOnly
-                    value={paymentFeedback.qrCode}
-                    onFocus={(e) => e.target.select()}
-                    className="w-full bg-[#111111] border border-neutral-800 rounded-xl px-3 py-2.5 text-[11px] text-neutral-200 font-mono outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleCopyPixCode(paymentFeedback.qrCode)}
-                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3 rounded-xl transition"
-                  >
-                    {copiedPix ? '✓ Código copiado' : 'Copiar código Pix'}
-                  </button>
-                </div>
-              )}
-
-              {checkoutInfo && (
-                <div className="bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs p-3 rounded-xl">
-                  {checkoutInfo}
-                </div>
-              )}
-
-              {checkoutError && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-300 text-xs p-3 rounded-xl">
-                  {checkoutError}
-                </div>
-              )}
-
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentFeedback(null)
-                    setCheckoutError('')
-                    setCheckoutInfo('')
-                  }}
-                  className="w-1/3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 font-bold text-xs py-3 rounded-xl transition"
-                >
-                  Voltar
-                </button>
-                <button
-                  type="button"
-                  disabled={buyingPass}
-                  onClick={handleCheckPassStatusAfterPix}
-                  className="w-2/3 bg-neutral-900 hover:bg-neutral-800 border border-lime-400/50 text-lime-400 font-extrabold text-xs py-3 rounded-xl transition"
-                >
-                  {buyingPass ? 'Verificando...' : 'Já paguei, verificar'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 bg-[#050505] p-1 rounded-2xl border border-neutral-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCheckoutTab('pix')
-                    setCheckoutError('')
-                  }}
-                  className={`py-2.5 rounded-xl text-xs font-extrabold transition ${
-                    checkoutTab === 'pix'
-                      ? 'bg-lime-400 text-black'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                >
-                  Pix
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCheckoutTab('card')
-                    setCheckoutError('')
-                  }}
-                  className={`py-2.5 rounded-xl text-xs font-extrabold transition ${
-                    checkoutTab === 'card'
-                      ? 'bg-lime-400 text-black'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                >
-                  Crédito ou Débito
-                </button>
-              </div>
-
-              {checkoutTab === 'pix' ? (
-                <form
-                  onSubmit={handleGeneratePixPayment}
-                  className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-3.5"
-                >
-                  <div className="space-y-1">
-                    <p className="text-xs font-extrabold text-white">Pague com Pix</p>
-                    <p className="text-[11px] text-neutral-400 leading-relaxed">
-                      Gere o QR Code ou copie o código para pagar no aplicativo do seu banco.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-neutral-400 mb-1">CPF do pagador</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      required
-                      placeholder="000.000.000-00"
-                      value={pixCpfInput}
-                      onChange={(e) => {
-                        setPixCpfInput(formatCpfMask(e.target.value))
-                        setCheckoutError('')
-                      }}
-                      className="w-full bg-[#111111] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-sm text-white"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={buyingPass}
-                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
-                  >
-                    {buyingPass ? 'Gerando Pix...' : 'Gerar Pix — R$ 9,47'}
-                  </button>
-                </form>
-              ) : (
-                <div className="space-y-2.5">
-                  <p className="text-[11px] text-neutral-400">
-                    Aceita cartão de crédito e débito processados com segurança pelo Mercado Pago.
-                  </p>
-                  {brickLoading && (
-                    <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-5 text-center space-y-1.5">
-                      <p className="text-xs font-bold text-lime-400">
-                        Carregando opções de cartão...
-                      </p>
-                      <p className="text-[11px] text-neutral-400">
-                        Crédito e débito em ambiente seguro.
-                      </p>
-                    </div>
-                  )}
-                  <div id="turnlevel-mp-card-brick" />
-                </div>
-              )}
-
-              {checkoutError && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-300 text-xs p-3 rounded-xl leading-relaxed">
-                  {checkoutError}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    )
-  }
-
   const renderPushPromptModal = () => {
-    if (!showPushPromptModal || pushEnabled || showPassModal) return null
+    if (!showPushPromptModal || pushEnabled) return null
     const isCompany = activeRole === 'company'
     return (
       <div
@@ -2271,7 +1196,7 @@ function TurnLevelApp() {
   }
 
   const renderInstallGuideModal = () => {
-    if (!showInstallGuide || showPassModal) return null
+    if (!showInstallGuide) return null
     return (
       <div
         className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4"
@@ -2357,7 +1282,7 @@ function TurnLevelApp() {
   )
 
   const renderLegalModal = () => {
-    if (!legalModal || showPassModal) return null
+    if (!legalModal) return null
     const isTerms = legalModal === 'terms'
     return (
       <div
@@ -2944,8 +1869,6 @@ function TurnLevelApp() {
 
             {(activeTab === 'shifts' || activeTab === 'jobs') && (
               <div className="space-y-6">
-                {renderPassCard()}
-
                 {activeRole === 'company' && (
                   <section className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3303,20 +2226,12 @@ function TurnLevelApp() {
                                   <div className="w-full text-center text-xs font-extrabold bg-black text-lime-400 py-3 rounded-2xl">
                                     Candidatura Enviada ✓
                                   </div>
-                                ) : hasActivePass ? (
-                                  <button
-                                    onClick={() => setSelectedShiftModal(shift)}
-                                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-2xl transition"
-                                  >
-                                    {itemIsJob ? 'Ver Vaga e Candidatar' : 'Ver Detalhes e Candidatar'}
-                                  </button>
                                 ) : (
                                   <button
-                                    type="button"
-                                    onClick={handleOpenPassModal}
-                                    className="w-full bg-black hover:bg-neutral-800 text-lime-400 font-extrabold text-xs py-3.5 rounded-2xl transition"
+                                    onClick={() => handleApply(shift.id)}
+                                    className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-2xl transition"
                                   >
-                                    Ativar Passe 7 Dias — R$ 9,47
+                                    {itemIsJob ? 'Candidatar-se à Vaga' : 'Candidatar-se'}
                                   </button>
                                 )
                               ) : shift.company_id === session.user.id ? (
@@ -3493,8 +2408,6 @@ function TurnLevelApp() {
 
             {activeTab === 'profile' && (
               <div className="space-y-6">
-                {renderPassCard()}
-
                 <section className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 flex items-center justify-between gap-3">
                   <div>
                     <h2 className="text-sm font-bold text-white">Atalho na Tela Inicial</h2>
@@ -3701,7 +2614,7 @@ function TurnLevelApp() {
         )}
       </main>
 
-      {selectedShiftModal && !showPassModal && (() => {
+      {selectedShiftModal && (() => {
         const compRep = getReputationStats(selectedShiftModal.company?.id)
         const modalIsJob = (selectedShiftModal.post_type || 'shift') === 'job'
         return (
@@ -3815,20 +2728,9 @@ function TurnLevelApp() {
                     <div className="w-full text-center py-3.5 rounded-2xl bg-black text-lime-400 text-xs font-extrabold">
                       Você já se candidatou ✓
                     </div>
-                  ) : hasActivePass ? (
+                  ) : (
                     <button onClick={() => handleApply(selectedShiftModal.id)} className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-2xl transition shadow-md">
                       {modalIsJob ? 'Candidatar-se à Vaga' : 'Confirmar Candidatura'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedShiftModal(null)
-                        handleOpenPassModal()
-                      }}
-                      className="w-full bg-black hover:bg-neutral-800 text-lime-400 font-extrabold text-xs py-3.5 rounded-2xl transition shadow-md"
-                    >
-                      Ativar Passe 7 Dias — R$ 9,47
                     </button>
                   )}
                 </div>
@@ -3838,7 +2740,7 @@ function TurnLevelApp() {
         )
       })()}
 
-      {selectedWorkerModal && selectedWorkerModal.worker && !showPassModal && (() => {
+      {selectedWorkerModal && selectedWorkerModal.worker && (() => {
         const wRep = getReputationStats(selectedWorkerModal.worker.id)
         return (
           <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4" onClick={() => setSelectedWorkerModal(null)}>
@@ -4211,7 +3113,6 @@ function TurnLevelApp() {
         </div>
       )}
 
-      {renderPassCheckoutModal()}
       {renderPushPromptModal()}
       {renderInstallGuideModal()}
       {renderLegalModal()}
@@ -4245,53 +3146,5 @@ function TurnLevelApp() {
         </div>
       </nav>
     </div>
-  )
-}
-
-class AppErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props)
-    this.state = { hasError: false, message: '' }
-  }
-
-  static getDerivedStateFromError(error) {
-    return {
-      hasError: true,
-      message: error?.message || 'Ocorreu um erro inesperado na interface.'
-    }
-  }
-
-  componentDidCatch(error, info) {
-    console.error('Erro capturado pelo ErrorBoundary:', error, info)
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="min-h-screen bg-[#050505] text-white flex items-center justify-center p-4">
-          <div className="bg-[#111111] border border-neutral-800 rounded-3xl max-w-md w-full p-6 text-center space-y-4">
-            <TurnLevelLogo size="md" />
-            <h2 className="text-base font-extrabold text-white">Falha ao renderizar a tela</h2>
-            <p className="text-xs text-neutral-400 leading-relaxed">{this.state.message}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3 rounded-xl transition"
-            >
-              Recarregar aplicativo
-            </button>
-          </div>
-        </div>
-      )
-    }
-    return this.props.children
-  }
-}
-
-export default function App() {
-  return (
-    <AppErrorBoundary>
-      <TurnLevelApp />
-    </AppErrorBoundary>
   )
 }
