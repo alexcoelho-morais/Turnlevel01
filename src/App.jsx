@@ -326,6 +326,20 @@ export default function App() {
   const activeRole = profile?.role || role
   const passActive = isWorkerPassActive(profile?.pass_expires_at)
 
+  // Garante viewport sem zoom automático ao focar inputs no iOS/Safari
+  useEffect(() => {
+    let meta = document.querySelector('meta[name="viewport"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.name = 'viewport'
+      document.head.appendChild(meta)
+    }
+    meta.setAttribute(
+      'content',
+      'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'
+    )
+  }, [])
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
       setSession(currentSession)
@@ -757,9 +771,9 @@ export default function App() {
 
     const { error } = await supabase.from('profiles').upsert(updates)
     if (error) {
-      alert('Erro ao guardar: ' + error.message)
+      alert('Erro ao salvar: ' + error.message)
     } else {
-      alert('Perfil guardado com sucesso!')
+      alert('Perfil atualizado com sucesso!')
       await loadUserData(session.user.id)
     }
     setAuthLoading(false)
@@ -1142,7 +1156,7 @@ export default function App() {
         }
       } else {
         alert(
-          'Pagamento ainda não confirmado no sistema. Após concluir na Appmax, aguarde a confirmação do webhook e toque novamente.'
+          'Pagamento ainda não confirmado. Conclua o pagamento na Appmax e toque novamente para liberar.'
         )
       }
     } catch (err) {
@@ -1245,22 +1259,22 @@ export default function App() {
     if (!showPassModal) return null
     return (
       <div
-        className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4"
+        className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4"
         onClick={() => {
           setShowPassModal(false)
           setPendingShiftId(null)
         }}
       >
         <div
-          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex justify-between items-start gap-2 border-b border-neutral-800 pb-3">
+          <div className="flex justify-between items-start gap-2 border-b border-neutral-800 pb-3.5">
             <div>
               <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400 text-black px-2.5 py-0.5 rounded-full">
-                Passe de 7 Dias • Candidaturas Ilimitadas
+                Passe de 7 Dias • Acesso Livre
               </span>
-              <h3 className="font-extrabold text-white text-lg mt-1.5">
+              <h3 className="font-extrabold text-white text-lg mt-2">
                 Passe TurnLevel — {PASS_PRICE_LABEL}
               </h3>
             </div>
@@ -1277,32 +1291,32 @@ export default function App() {
             </button>
           </div>
 
-          <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-2 text-xs text-neutral-300">
+          <div className="bg-[#050505] border border-neutral-800 rounded-2xl p-4 space-y-2.5 text-xs text-neutral-300">
             <div className="flex items-baseline justify-between">
-              <span className="font-bold text-white">Acesso por 7 dias</span>
-              <span className="text-xl font-black text-lime-400">{PASS_PRICE_LABEL}</span>
+              <span className="font-bold text-white text-sm">Candidaturas ilimitadas</span>
+              <span className="text-2xl font-black text-lime-400">{PASS_PRICE_LABEL}</span>
             </div>
-            <p className="text-neutral-400 leading-relaxed">
-              Pagamento único (sem renovação automática): candidate-se à vontade a turnos e vagas durante 7 dias.
+            <p className="text-neutral-300 leading-relaxed">
+              Pagamento único válido por <strong>7 dias</strong> (sem cobrança recorrente automática). Candidate-se a quantos turnos e vagas quiser durante esse período.
             </p>
             <p className="text-[11px] text-neutral-500 leading-relaxed">
-              Processado via Appmax em nome do titular da conta/loja Turnlevel. A liberação ocorre após a confirmação do pagamento.
+              Pagamento seguro via Appmax com liberação automática logo após a aprovação.
             </p>
           </div>
 
           <button
             type="button"
             onClick={handleOpenAppmaxCheckout}
-            className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
+            className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-2xl transition shadow-lg"
           >
-            Pagar {PASS_PRICE_LABEL} na Appmax (7 dias) →
+            Ativar Passe por {PASS_PRICE_LABEL} →
           </button>
 
           <button
             type="button"
             disabled={checkingPass}
             onClick={handleRefreshPassStatus}
-            className="w-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs py-3 rounded-xl border border-neutral-800 transition"
+            className="w-full bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs py-3.5 rounded-2xl border border-neutral-800 transition"
           >
             {checkingPass ? 'Verificando pagamento...' : 'Já paguei — verificar liberação'}
           </button>
@@ -1316,11 +1330,11 @@ export default function App() {
     const isCompany = activeRole === 'company'
     return (
       <div
-        className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4"
+        className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4"
         onClick={() => setShowPushPromptModal(false)}
       >
         <div
-          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-6 space-y-4"
+          className="bg-[#111111] border border-lime-400/50 text-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex justify-between items-start gap-2">
@@ -1328,10 +1342,10 @@ export default function App() {
               <span className="text-[10px] font-extrabold uppercase tracking-wider bg-lime-400 text-black px-2.5 py-0.5 rounded-full">
                 Aviso em Tempo Real
               </span>
-              <h3 className="font-extrabold text-white text-lg mt-2">
+              <h3 className="font-extrabold text-white text-lg mt-2 leading-snug">
                 {isCompany
-                  ? 'Receber alertas quando alguém se candidatar?'
-                  : 'Receber alertas de turnos no raio de 20 km?'}
+                  ? 'Receber alertas de novos candidatos?'
+                  : 'Receber alertas de turnos perto de você?'}
               </h3>
             </div>
             <button
@@ -1345,18 +1359,18 @@ export default function App() {
 
           <p className="text-xs text-neutral-300 leading-relaxed">
             {isCompany
-              ? 'Ative as notificações gratuitas para ser avisado no celular assim que um trabalhador se candidatar aos seus turnos ou vagas.'
-              : 'Ative as notificações gratuitas agora para ser avisado no celular assim que surgir uma vaga perto de você ou quando sua candidatura for aceita.'}
+              ? 'Receba avisos instantâneos no seu celular assim que um profissional se candidatar aos seus turnos ou vagas.'
+              : 'Receba avisos instantâneos no seu celular quando surgirem oportunidades no raio de 20 km ou quando sua candidatura for aceita.'}
           </p>
 
-          <div className="flex gap-2 pt-1">
+          <div className="flex gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => {
                 setShowPushPromptModal(false)
                 setShowInstallGuide(true)
               }}
-              className="w-1/3 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 font-bold text-xs py-3.5 rounded-xl border border-neutral-800 transition"
+              className="w-1/3 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 font-bold text-xs py-3.5 rounded-2xl border border-neutral-800 transition"
             >
               Agora não
             </button>
@@ -1367,9 +1381,9 @@ export default function App() {
                 await handleActivatePushNotifications()
                 setShowInstallGuide(true)
               }}
-              className="w-2/3 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
+              className="w-2/3 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-2xl transition"
             >
-              {pushLoading ? 'Ativando...' : '🔔 Ativar Notificações'}
+              {pushLoading ? 'Ativando...' : 'Ativar Alertas'}
             </button>
           </div>
         </div>
@@ -1381,7 +1395,7 @@ export default function App() {
     if (!showInstallGuide) return null
     return (
       <div
-        className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4"
+        className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4"
         onClick={() => setShowInstallGuide(false)}
       >
         <div
@@ -1429,7 +1443,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowInstallGuide(false)}
-            className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
+            className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-2xl transition"
           >
             Entendi, ir para o app →
           </button>
@@ -1528,7 +1542,7 @@ export default function App() {
 
   if (!session) {
     return (
-      <div className="min-h-screen bg-[#050505] text-white flex flex-col justify-between p-4 sm:p-6 relative overflow-hidden">
+      <div className="min-h-screen bg-[#050505] text-white flex flex-col justify-between p-4 sm:p-6 relative overflow-x-hidden">
         <style>{`
           @keyframes floatSlow {
             0%, 100% { transform: translateY(0px) rotate(0deg); }
@@ -1543,9 +1557,9 @@ export default function App() {
         `}</style>
 
         <div className="max-w-md w-full mx-auto space-y-5 pt-3 relative z-10">
-          <div className="text-center space-y-2">
+          <div className="text-center space-y-2 px-2">
             <TurnLevelLogo size="lg" animated={true} />
-            <p className="text-xs text-neutral-400 font-medium">
+            <p className="text-xs text-neutral-400 font-medium leading-relaxed">
               A ponte direta entre quem precisa trabalhar hoje e quem precisa contratar rápido.
             </p>
           </div>
@@ -1554,11 +1568,11 @@ export default function App() {
             <div className="space-y-4">
               <div className="overflow-hidden rounded-full bg-[#111111] border border-neutral-800/80 py-2 px-1">
                 <div className="animate-marquee gap-6 text-[11px] font-bold text-neutral-300">
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Cadastro 100% Gratuito</span>
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Cadastro Rápido</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Turnos & Vagas Fixas</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Avaliações Verificadas</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Direto no WhatsApp</span>
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Cadastro 100% Gratuito</span>
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Cadastro Rápido</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Turnos & Vagas Fixas</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Avaliações Verificadas</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-lime-400" /> Direto no WhatsApp</span>
@@ -1568,13 +1582,13 @@ export default function App() {
               <div className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 space-y-4">
                 <div className="space-y-1.5">
                   <div className="inline-flex items-center gap-1.5 bg-lime-400/15 text-lime-400 border border-lime-400/30 px-3 py-1 rounded-full">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider">Cadastro 100% Gratuito</span>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider">Acesso Imediato</span>
                   </div>
                   <h1 className="text-xl font-extrabold text-white pt-1 leading-snug">
                     Ganhe por turno trabalhado ou conquiste sua vaga fixa.
                   </h1>
                   <p className="text-xs text-neutral-400 leading-relaxed">
-                    Sem burocracia e sem taxas escondidas. Selecione seu perfil para criar sua conta grátis:
+                    Sem burocracia. Selecione seu perfil para criar sua conta:
                   </p>
                 </div>
 
@@ -1597,7 +1611,7 @@ export default function App() {
                       </div>
                       <div className="space-y-0.5">
                         <div className="text-sm font-extrabold text-white group-hover:text-lime-400 transition">Sou Trabalhador</div>
-                        <div className="text-xs text-neutral-400">Busque turnos rápidos ou vagas fixas grátis</div>
+                        <div className="text-xs text-neutral-400">Encontre turnos rápidos ou vagas fixas</div>
                       </div>
                     </div>
                     <span className="text-lime-400 text-lg font-bold group-hover:translate-x-1 transition-transform">→</span>
@@ -1667,7 +1681,7 @@ export default function App() {
                   <div className="space-y-2.5 text-xs text-neutral-300">
                     <div className="flex items-start gap-2.5 bg-[#050505] p-3 rounded-2xl border border-neutral-800/70">
                       <span className="w-5 h-5 rounded-full bg-lime-400 text-black font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-                      <p><strong>Crie seu perfil grátis</strong> com suas habilidades, bairro e raio de deslocamento.</p>
+                      <p><strong>Crie seu perfil</strong> com suas habilidades, bairro e raio de deslocamento.</p>
                     </div>
                     <div className="flex items-start gap-2.5 bg-[#050505] p-3 rounded-2xl border border-neutral-800/70">
                       <span className="w-5 h-5 rounded-full bg-lime-400 text-black font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
@@ -1726,7 +1740,7 @@ export default function App() {
                 </div>
                 <div>
                   <label className="block text-xs text-neutral-400 mb-1">Email</label>
-                  <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-sm text-white transition" />
+                  <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-base text-white transition" />
                 </div>
                 <div>
                   <div className="flex justify-between items-center mb-1">
@@ -1739,18 +1753,18 @@ export default function App() {
                       Esqueci minha senha
                     </button>
                   </div>
-                  <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-sm text-white transition" />
+                  <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-base text-white transition" />
                 </div>
 
                 {authError && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 p-3 rounded-xl">{authError}</p>}
                 {resetMessage && <p className="text-xs text-lime-400 bg-lime-400/10 border border-lime-400/30 p-3 rounded-xl">{resetMessage}</p>}
 
                 <button type="submit" disabled={authLoading} className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition">
-                  {authLoading ? 'A entrar...' : 'Entrar'}
+                  {authLoading ? 'Entrando...' : 'Entrar'}
                 </button>
 
                 <button type="button" onClick={() => { setAuthView('welcome'); setAuthError(''); setResetMessage('') }} className="w-full text-center text-xs text-neutral-400 hover:text-white pt-2">
-                  Ainda não tem conta? <span className="text-lime-400 font-semibold">Criar cadastro grátis</span>
+                  Ainda não tem conta? <span className="text-lime-400 font-semibold">Criar cadastro</span>
                 </button>
               </form>
             </div>
@@ -1760,7 +1774,7 @@ export default function App() {
             <div className="bg-[#111111] border border-neutral-800 rounded-3xl p-6">
               <div className="flex items-center justify-between mb-5">
                 <div>
-                  <h2 className="text-base font-bold text-white">Cadastro Grátis ({role === 'company' ? 'Empresa' : 'Trabalhador'})</h2>
+                  <h2 className="text-base font-bold text-white">Cadastro ({role === 'company' ? 'Empresa' : 'Trabalhador'})</h2>
                   <p className="text-[11px] text-neutral-400">Etapa {signupStep} de 3</p>
                 </div>
                 <button type="button" onClick={() => setAuthView('welcome')} className="text-xs text-neutral-400 hover:text-white">Cancelar</button>
@@ -1781,11 +1795,11 @@ export default function App() {
                 <form onSubmit={(e) => { e.preventDefault(); setAuthError(''); setSignupStep(2) }} className="space-y-4">
                   <div>
                     <label className="block text-xs text-neutral-400 mb-1">Email de acesso</label>
-                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-sm text-white" />
+                    <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-base text-white" />
                   </div>
                   <div>
                     <label className="block text-xs text-neutral-400 mb-1">Senha (mín. 6 dígitos)</label>
-                    <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-sm text-white" />
+                    <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3.5 py-3 text-base text-white" />
                   </div>
 
                   <div className="flex gap-2 pt-2">
@@ -1820,7 +1834,7 @@ export default function App() {
 
                   <div>
                     <label className="block text-xs text-neutral-400 mb-1">{role === 'company' ? 'Nome da Empresa' : 'Nome Completo'}</label>
-                    <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                    <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                   </div>
 
                   {role === 'company' ? (
@@ -1834,21 +1848,21 @@ export default function App() {
                           placeholder="00.000.000/0001-00"
                           value={cnpj}
                           onChange={(e) => { setCnpj(formatCnpjMask(e.target.value)); setAuthError('') }}
-                          className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                          className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                         />
                       </div>
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Telefone / WhatsApp</label>
                         <div className="flex gap-2">
-                          <select value={phoneDdd} onChange={(e) => setPhoneDdd(e.target.value)} className="w-24 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-sm text-white">
+                          <select value={phoneDdd} onChange={(e) => setPhoneDdd(e.target.value)} className="w-28 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-base text-white">
                             {BRAZIL_DDDS.map((d) => <option key={d} value={d}>DDD {d}</option>)}
                           </select>
-                          <input type="tel" inputMode="numeric" required placeholder="99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                          <input type="tel" inputMode="numeric" required placeholder="99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                         </div>
                       </div>
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Sobre a empresa</label>
-                        <textarea rows={2} required placeholder="Ramo de atuação, ambiente..." value={bio} onChange={(e) => setBio(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <textarea rows={2} required placeholder="Ramo de atuação, ambiente..." value={bio} onChange={(e) => setBio(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                     </>
                   ) : (
@@ -1856,11 +1870,11 @@ export default function App() {
                       <div className="grid grid-cols-3 gap-2">
                         <div className="col-span-2">
                           <label className="block text-xs text-neutral-400 mb-1">CPF</label>
-                          <input type="text" inputMode="numeric" required placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(formatCpfMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                          <input type="text" inputMode="numeric" required placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(formatCpfMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                         </div>
                         <div>
                           <label className="block text-xs text-neutral-400 mb-1">Idade</label>
-                          <select value={age} onChange={(e) => setAge(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-sm text-white">
+                          <select value={age} onChange={(e) => setAge(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-base text-white">
                             {AGE_OPTIONS.map((num) => <option key={num} value={num}>{num} anos</option>)}
                           </select>
                         </div>
@@ -1868,10 +1882,10 @@ export default function App() {
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Telefone / WhatsApp</label>
                         <div className="flex gap-2">
-                          <select value={phoneDdd} onChange={(e) => setPhoneDdd(e.target.value)} className="w-24 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-sm text-white">
+                          <select value={phoneDdd} onChange={(e) => setPhoneDdd(e.target.value)} className="w-28 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-base text-white">
                             {BRAZIL_DDDS.map((d) => <option key={d} value={d}>DDD {d}</option>)}
                           </select>
-                          <input type="tel" inputMode="numeric" required placeholder="99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                          <input type="tel" inputMode="numeric" required placeholder="99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                         </div>
                       </div>
                       <div>
@@ -1886,7 +1900,7 @@ export default function App() {
                             )
                           })}
                         </div>
-                        <input type="text" placeholder="Outra habilidade..." value={customSkill} onChange={(e) => setCustomSkill(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2 text-xs text-white" />
+                        <input type="text" placeholder="Outra habilidade..." value={customSkill} onChange={(e) => setCustomSkill(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                     </>
                   )}
@@ -1904,19 +1918,19 @@ export default function App() {
                 <form onSubmit={handleCompleteSignup} className="space-y-3">
                   <h3 className="text-sm font-bold text-white">Localização e Proximidade</h3>
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="text" inputMode="numeric" required placeholder="CEP" maxLength={9} value={cep} onChange={(e) => handleCepLookup(e.target.value)} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
-                    <input type="text" required placeholder="UF" maxLength={2} value={stateUf} onChange={(e) => setStateUf(e.target.value.toUpperCase())} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                    <input type="text" inputMode="numeric" required placeholder="CEP" maxLength={9} value={cep} onChange={(e) => handleCepLookup(e.target.value)} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
+                    <input type="text" required placeholder="UF" maxLength={2} value={stateUf} onChange={(e) => setStateUf(e.target.value.toUpperCase())} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="text" required placeholder="Cidade" value={city} onChange={(e) => setCity(e.target.value)} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
-                    <input type="text" required placeholder="Bairro" value={neighborhood} onChange={(e) => setNeighborhood(e.target.value)} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                    <input type="text" required placeholder="Cidade" value={city} onChange={(e) => setCity(e.target.value)} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
+                    <input type="text" required placeholder="Bairro" value={neighborhood} onChange={(e) => setNeighborhood(e.target.value)} className="bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                   </div>
-                  <input type="text" required placeholder="Rua / Número" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                  <input type="text" required placeholder="Rua / Número" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
 
                   {role === 'worker' && (
                     <div>
                       <label className="block text-xs text-neutral-400 mb-1">Raio de deslocamento</label>
-                      <select value={maxDistance} onChange={(e) => setMaxDistance(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                      <select value={maxDistance} onChange={(e) => setMaxDistance(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                         <option value="Até 5 km (Mesmo bairro)">Até 5 km (Mesmo bairro)</option>
                         <option value="Até 10 km">Até 10 km</option>
                         <option value="Até 20 km">Até 20 km</option>
@@ -1930,7 +1944,7 @@ export default function App() {
                   <div className="flex gap-2 pt-2">
                     <button type="button" onClick={() => setSignupStep(2)} className="w-1/3 bg-neutral-800 text-neutral-300 text-sm py-3 rounded-xl">← Voltar</button>
                     <button type="submit" disabled={authLoading} className="w-2/3 bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3 rounded-xl">
-                      {authLoading ? 'A concluir...' : 'Concluir Cadastro ✓'}
+                      {authLoading ? 'Concluindo...' : 'Concluir Cadastro ✓'}
                     </button>
                   </div>
                 </form>
@@ -1959,8 +1973,8 @@ export default function App() {
   })
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white pb-24">
-      <header className="bg-[#050505] border-b border-neutral-900 sticky top-0 z-10 px-4 py-3.5">
+    <div className="min-h-screen bg-[#050505] text-white pb-28 overflow-x-hidden">
+      <header className="bg-[#050505]/95 backdrop-blur-md border-b border-neutral-900 sticky top-0 z-10 px-4 py-3.5">
         <div className="max-w-4xl mx-auto flex justify-between items-center gap-2">
           <TurnLevelLogo size="md" />
 
@@ -1998,7 +2012,7 @@ export default function App() {
                 {myReputation.avg ? `★ ${myReputation.avg} • ` : ''}
                 {activeRole === 'worker'
                   ? passActive
-                    ? `Passe 7d até ${formatPassExpiration(profile?.pass_expires_at)} • `
+                    ? `Passe ativo até ${formatPassExpiration(profile?.pass_expires_at)} • `
                     : `Passe ${PASS_PRICE_LABEL}/7d • `
                   : ''}
                 {profile?.city || city || 'Sem cidade'}
@@ -2024,23 +2038,24 @@ export default function App() {
         </div>
       )}
 
-      <main className="max-w-4xl mx-auto p-4 space-y-6">
+      <main className="max-w-4xl mx-auto p-4 space-y-5">
         {loadingProfile ? (
-          <p className="text-sm text-neutral-400 text-center py-10">A carregar dados...</p>
+          <p className="text-sm text-neutral-400 text-center py-10">Carregando dados...</p>
         ) : (
           <>
-            {activeRole === 'worker' && (
-              <div className="bg-[#111111] border border-lime-400/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-extrabold text-white">
+            {/* Banner compacto exibido apenas fora da aba Perfil para evitar duplicidade */}
+            {activeRole === 'worker' && activeTab !== 'profile' && (
+              <div className="bg-[#111111] border border-lime-400/35 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-white truncate">
                     {passActive
-                      ? `Passe de 7 dias ativo até ${formatPassExpiration(profile?.pass_expires_at)}`
-                      : `Passe TurnLevel: ${PASS_PRICE_LABEL} por 7 dias de candidaturas ilimitadas`}
+                      ? `Passe ativo até ${formatPassExpiration(profile?.pass_expires_at)}`
+                      : `Passe 7 Dias • ${PASS_PRICE_LABEL}`}
                   </p>
-                  <p className="text-[11px] text-neutral-400">
+                  <p className="text-[11px] text-neutral-400 leading-snug">
                     {passActive
-                      ? 'Você pode se candidatar a turnos e vagas sem limite durante o período ativo.'
-                      : 'Pagamento único (sem recorrência). Cadastro, login e visualização continuam grátis.'}
+                      ? 'Candidaturas ilimitadas liberadas.'
+                      : 'Candidaturas ilimitadas por 7 dias, sem renovação automática.'}
                   </p>
                 </div>
                 <button
@@ -2048,38 +2063,38 @@ export default function App() {
                   onClick={() => setShowPassModal(true)}
                   className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition shrink-0"
                 >
-                  {passActive ? 'Ver / Renovar' : `Ativar (${PASS_PRICE_LABEL})`}
+                  {passActive ? 'Detalhes' : `Ativar ${PASS_PRICE_LABEL}`}
                 </button>
               </div>
             )}
 
-            {!pushEnabled && (
-              <div className="bg-[#111111] border border-lime-400/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-                <div>
+            {!pushEnabled && activeTab !== 'profile' && (
+              <div className="bg-[#111111] border border-neutral-800 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="text-xs font-extrabold text-white">
                     {activeRole === 'company'
                       ? 'Alertas de novos candidatos'
-                      : 'Alertas de turnos no raio de 20 km'}
+                      : 'Alertas de turnos na sua região'}
                   </p>
-                  <p className="text-[11px] text-neutral-400">
+                  <p className="text-[11px] text-neutral-400 leading-snug">
                     {activeRole === 'company'
-                      ? 'Ative para ser avisado quando alguém se candidatar.'
-                      : 'Ative para ser avisado assim que surgir vaga perto de você.'}
+                      ? 'Receba avisos imediatos quando alguém se candidatar.'
+                      : 'Receba avisos imediatos de novas vagas no raio de 20 km.'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleActivatePushNotifications}
                   disabled={pushLoading}
-                  className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition shrink-0"
+                  className="bg-neutral-900 hover:bg-neutral-800 border border-lime-400/50 text-lime-400 font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition shrink-0"
                 >
-                  {pushLoading ? 'Ativando...' : '🔔 Ativar'}
+                  {pushLoading ? 'Ativando...' : 'Ativar'}
                 </button>
               </div>
             )}
 
             {(activeTab === 'shifts' || activeTab === 'jobs') && (
-              <div className="space-y-6">
+              <div className="space-y-5">
                 {activeRole === 'company' && (
                   <section className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2125,13 +2140,13 @@ export default function App() {
                           placeholder={publishType === 'job' ? 'Ex: Atendente / Cozinheiro(a)' : 'Ex: Garçom / Entregador'}
                           value={title}
                           onChange={(e) => setTitle(e.target.value)}
-                          className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                          className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                         />
                       </div>
 
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Quantidade de Vagas</label>
-                        <select value={vacancies} onChange={(e) => setVacancies(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                        <select value={vacancies} onChange={(e) => setVacancies(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                           {[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].map((v) => <option key={v} value={v}>{v} {v === 1 ? 'vaga' : 'vagas'}</option>)}
                         </select>
                       </div>
@@ -2140,7 +2155,7 @@ export default function App() {
                         <>
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">Tipo de Contratação</label>
-                            <select value={employmentType} onChange={(e) => setEmploymentType(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                            <select value={employmentType} onChange={(e) => setEmploymentType(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                               <option value="CLT / Efetivo">CLT / Efetivo</option>
                               <option value="Temporário">Temporário</option>
                               <option value="Período de Experiência">Período de Experiência</option>
@@ -2151,7 +2166,7 @@ export default function App() {
 
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">Escala de Trabalho</label>
-                            <select value={workSchedule} onChange={(e) => setWorkSchedule(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                            <select value={workSchedule} onChange={(e) => setWorkSchedule(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                               <option value="Segunda a Sexta">Segunda a Sexta</option>
                               <option value="Segunda a Sábado">Segunda a Sábado</option>
                               <option value="Escala 6x1">Escala 6x1</option>
@@ -2170,7 +2185,7 @@ export default function App() {
                               placeholder="09:00 às 17:00"
                               value={shiftHours}
                               onChange={(e) => setShiftHours(formatShiftHoursMask(e.target.value))}
-                              className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                              className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                             />
                           </div>
 
@@ -2184,12 +2199,12 @@ export default function App() {
                                 placeholder="2000 ou 2000,00"
                                 value={payRate}
                                 onChange={(e) => setPayRate(e.target.value)}
-                                className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                                className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                               />
                               <select
                                 value={salaryPeriod}
                                 onChange={(e) => setSalaryPeriod(e.target.value)}
-                                className="w-28 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-xs font-bold text-white"
+                                className="w-28 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-base font-bold text-white"
                               >
                                 <option value="/ mês">/ mês</option>
                                 <option value="/ quinzena">/ quinzena</option>
@@ -2203,7 +2218,7 @@ export default function App() {
                         <>
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">Carga Horária</label>
-                            <select value={workload} onChange={(e) => setWorkload(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                            <select value={workload} onChange={(e) => setWorkload(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                               <option value="4 horas">4 horas</option>
                               <option value="6 horas">6 horas</option>
                               <option value="8 horas">8 horas</option>
@@ -2221,7 +2236,7 @@ export default function App() {
                               placeholder="18:00 às 00:00"
                               value={shiftHours}
                               onChange={(e) => setShiftHours(formatShiftHoursMask(e.target.value))}
-                              className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                              className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                             />
                           </div>
 
@@ -2234,20 +2249,20 @@ export default function App() {
                               placeholder="120 ou 120,00"
                               value={payRate}
                               onChange={(e) => setPayRate(e.target.value)}
-                              className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                              className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                             />
                           </div>
 
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">Data do Turno</label>
-                            <input type="datetime-local" required value={shiftDate} onChange={(e) => setShiftDate(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                            <input type="datetime-local" required value={shiftDate} onChange={(e) => setShiftDate(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                         </>
                       )}
 
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Transporte</label>
-                        <select value={transportInfo} onChange={(e) => setTransportInfo(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                        <select value={transportInfo} onChange={(e) => setTransportInfo(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                           <option value="Vale-transporte pago">Vale-transporte pago</option>
                           <option value="Ajuda de custo transporte">Ajuda de custo transporte</option>
                           <option value="Não fornece transporte">Não fornece transporte</option>
@@ -2256,7 +2271,7 @@ export default function App() {
 
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Alimentação</label>
-                        <select value={mealInfo} onChange={(e) => setMealInfo(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                        <select value={mealInfo} onChange={(e) => setMealInfo(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                           <option value="Alimentação no local">Alimentação no local</option>
                           <option value="Vale-refeição pago">Vale-refeição pago</option>
                           <option value="Não fornece alimentação">Não fornece alimentação</option>
@@ -2265,7 +2280,7 @@ export default function App() {
 
                       <div className="sm:col-span-2">
                         <label className="block text-xs text-neutral-400 mb-1">Exigência de Veículo (Moto ou Carro)</label>
-                        <select value={vehicleRequired} onChange={(e) => setVehicleRequired(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white">
+                        <select value={vehicleRequired} onChange={(e) => setVehicleRequired(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white">
                           <option value="Não exige veículo">Não exige veículo</option>
                           <option value="Moto própria obrigatória">Moto própria obrigatória</option>
                           <option value="Carro próprio obrigatório">Carro próprio obrigatório</option>
@@ -2275,12 +2290,12 @@ export default function App() {
 
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Bairro / Setor</label>
-                        <input type="text" required placeholder="Setor Bueno" value={shiftNeighborhood} onChange={(e) => setShiftNeighborhood(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" required placeholder="Setor Bueno" value={shiftNeighborhood} onChange={(e) => setShiftNeighborhood(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
 
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Rua e Número</label>
-                        <input type="text" required placeholder="Rua T-30, nº 120" value={shiftStreet} onChange={(e) => setShiftStreet(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" required placeholder="Rua T-30, nº 120" value={shiftStreet} onChange={(e) => setShiftStreet(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
 
                       <div className="sm:col-span-2">
@@ -2293,7 +2308,7 @@ export default function App() {
                           placeholder={publishType === 'job' ? 'Ex: Experiência na função, ensino médio, disponibilidade...' : 'Calça preta, CNH em dia...'}
                           value={requirements}
                           onChange={(e) => setRequirements(e.target.value)}
-                          className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                          className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                         />
                       </div>
 
@@ -2306,14 +2321,14 @@ export default function App() {
 
                 <section className="bg-[#111111] border border-neutral-800 rounded-2xl p-3.5 space-y-2.5">
                   <div className="flex flex-wrap gap-2 items-center">
-                    <div className="flex-1 min-w-[160px] flex items-center gap-2 bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5">
+                    <div className="flex-1 min-w-[160px] flex items-center gap-2 bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2">
                       <span className="w-2 h-2 rounded-full bg-lime-400 shrink-0" />
                       <input
                         type="text"
                         value={cityFilter}
                         onChange={(e) => setCityFilter(e.target.value)}
                         placeholder={isJobsTab ? 'Filtrar vagas por cidade ou bairro...' : 'Filtrar turnos por cidade ou bairro...'}
-                        className="w-full bg-transparent text-sm text-white outline-none placeholder:text-neutral-500"
+                        className="w-full bg-transparent text-base text-white outline-none placeholder:text-neutral-500"
                       />
                     </div>
                     {!isJobsTab && (
@@ -2323,7 +2338,7 @@ export default function App() {
                           setDayFilter(e.target.value)
                           fetchShifts(cityFilter, e.target.value)
                         }}
-                        className="bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-xs font-bold text-white outline-none focus:border-lime-400"
+                        className="bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base font-bold text-white outline-none focus:border-lime-400"
                       >
                         {WEEK_DAYS.map((d) => (
                           <option key={d.value} value={d.value}>{d.label}</option>
@@ -2353,7 +2368,7 @@ export default function App() {
 
                   {loadingShifts ? (
                     <p className="text-sm text-neutral-400">
-                      {isJobsTab ? 'A procurar vagas...' : 'A procurar turnos...'}
+                      {isJobsTab ? 'Procurando vagas...' : 'Procurando turnos...'}
                     </p>
                   ) : filteredListings.length === 0 ? (
                     <div className="bg-[#111111] border border-dashed border-neutral-800 rounded-3xl p-8 text-center">
@@ -2414,8 +2429,8 @@ export default function App() {
                                     )}
                                     <p className="text-xs font-bold text-neutral-800">{shift.company?.full_name || 'Empresa'}</p>
                                   </div>
-                                  <span className="text-[11px] font-extrabold text-amber-600">
-                                    {compRep.avg ? `★ ${compRep.avg} (${compRep.count})` : 'Nova empresa'}
+                                  <span className="text-[11px] font-extrabold text-neutral-600 bg-neutral-100 px-2 py-0.5 rounded-full">
+                                    {compRep.avg ? `★ ${compRep.avg} (${compRep.count})` : 'Recém-chegada'}
                                   </span>
                                 </div>
                                 <p className="text-xs text-neutral-600 font-medium">Local: {shift.location}</p>
@@ -2484,7 +2499,7 @@ export default function App() {
                 </h2>
                 {applications.length === 0 ? (
                   <div className="bg-[#111111] border border-dashed border-neutral-800 rounded-3xl p-8 text-center">
-                    <p className="text-sm text-neutral-400">Sem registos no momento.</p>
+                    <p className="text-sm text-neutral-400">Nenhum registro no momento.</p>
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -2618,7 +2633,7 @@ export default function App() {
             )}
 
             {activeTab === 'profile' && (
-              <div className="space-y-6">
+              <div className="space-y-5">
                 {activeRole === 'worker' && (
                   <section className="bg-[#111111] border border-lime-400/40 rounded-3xl p-5 flex items-center justify-between gap-3">
                     <div>
@@ -2628,10 +2643,12 @@ export default function App() {
                       <h2 className="text-sm font-bold text-white mt-1.5">
                         {passActive
                           ? `Ativo até ${formatPassExpiration(profile?.pass_expires_at)}`
-                          : 'Passe de candidaturas ilimitadas inativo'}
+                          : 'Passe de candidaturas ilimitadas'}
                       </h2>
                       <p className="text-xs text-neutral-400">
-                        Pagamento único por 7 dias de candidaturas (sem renovação automática).
+                        {passActive
+                          ? 'Você pode se candidatar livremente até o vencimento.'
+                          : 'Pagamento único para 7 dias de acesso, sem renovação automática.'}
                       </p>
                     </div>
                     <button
@@ -2640,51 +2657,6 @@ export default function App() {
                       className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition shrink-0"
                     >
                       {passActive ? 'Gerenciar' : `Ativar ${PASS_PRICE_LABEL}`}
-                    </button>
-                  </section>
-                )}
-
-                <section className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 flex items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-white">Atalho na Tela Inicial</h2>
-                    <p className="text-xs text-neutral-400">Veja como fixar o TurnLevel na tela do celular.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowInstallGuide(true)}
-                    className="bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition shrink-0"
-                  >
-                    Ver Guia
-                  </button>
-                </section>
-
-                {!pushEnabled && (
-                  <section className="bg-[#111111] border border-lime-400/30 rounded-3xl p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-base font-bold text-white">
-                          {activeRole === 'company'
-                            ? 'Alertas de Candidatos'
-                            : 'Alertas de Vagas e Turnos (Raio de 20 km)'}
-                        </h2>
-                        <p className="text-xs text-neutral-400">
-                          {activeRole === 'company'
-                            ? 'Receba notificações gratuitas no celular quando um trabalhador se candidatar.'
-                            : 'Receba notificações gratuitas no aparelho quando novas oportunidades surgirem perto de você.'}
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-extrabold bg-lime-400/15 text-lime-400 border border-lime-400/30 px-2.5 py-1 rounded-full shrink-0">
-                        Grátis
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleActivatePushNotifications}
-                      disabled={pushLoading}
-                      className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-xs py-3.5 rounded-xl transition"
-                    >
-                      {pushLoading ? 'Ativando notificações...' : '🔔 Ativar Notificações'}
                     </button>
                   </section>
                 )}
@@ -2751,47 +2723,47 @@ export default function App() {
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Nome</label>
-                        <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Telefone</label>
                         <div className="flex gap-2">
-                          <select value={phoneDdd} onChange={(e) => setPhoneDdd(e.target.value)} className="w-24 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-sm text-white">
+                          <select value={phoneDdd} onChange={(e) => setPhoneDdd(e.target.value)} className="w-28 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-base text-white">
                             {BRAZIL_DDDS.map((d) => <option key={d} value={d}>DDD {d}</option>)}
                           </select>
-                          <input type="tel" inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                          <input type="tel" inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                         </div>
                       </div>
                       {activeRole === 'company' ? (
                         <>
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">CNPJ Válido</label>
-                            <input type="text" inputMode="numeric" value={cnpj} onChange={(e) => setCnpj(formatCnpjMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                            <input type="text" inputMode="numeric" value={cnpj} onChange={(e) => setCnpj(formatCnpjMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">Setor</label>
-                            <input type="text" value={sector} onChange={(e) => setSector(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                            <input type="text" value={sector} onChange={(e) => setSector(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                           <div className="sm:col-span-2">
                             <label className="block text-xs text-neutral-400 mb-1">Sobre a empresa</label>
-                            <textarea rows={2} value={bio} onChange={(e) => setBio(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                            <textarea rows={2} value={bio} onChange={(e) => setBio(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                         </>
                       ) : (
                         <>
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">CPF</label>
-                            <input type="text" inputMode="numeric" value={cpf} onChange={(e) => setCpf(formatCpfMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                            <input type="text" inputMode="numeric" value={cpf} onChange={(e) => setCpf(formatCpfMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">Idade</label>
-                            <select value={age} onChange={(e) => setAge(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-sm text-white">
+                            <select value={age} onChange={(e) => setAge(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-base text-white">
                               {AGE_OPTIONS.map((num) => <option key={num} value={num}>{num} anos</option>)}
                             </select>
                           </div>
                           <div className="sm:col-span-2">
                             <label className="block text-xs text-neutral-400 mb-1">Distância máxima</label>
-                            <select value={maxDistance} onChange={(e) => setMaxDistance(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white">
+                            <select value={maxDistance} onChange={(e) => setMaxDistance(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white">
                               <option value="Até 5 km (Mesmo bairro)">Até 5 km (Mesmo bairro)</option>
                               <option value="Até 10 km">Até 10 km</option>
                               <option value="Até 20 km">Até 20 km</option>
@@ -2810,37 +2782,78 @@ export default function App() {
                                 )
                               })}
                             </div>
-                            <input type="text" placeholder="Outras..." value={customSkill} onChange={(e) => setCustomSkill(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2 text-xs text-white" />
+                            <input type="text" placeholder="Outras..." value={customSkill} onChange={(e) => setCustomSkill(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                         </>
                       )}
 
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">CEP</label>
-                        <input type="text" inputMode="numeric" value={cep} onChange={(e) => handleCepLookup(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" inputMode="numeric" value={cep} onChange={(e) => handleCepLookup(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Estado (UF)</label>
-                        <input type="text" value={stateUf} onChange={(e) => setStateUf(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" value={stateUf} onChange={(e) => setStateUf(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Cidade</label>
-                        <input type="text" value={city} onChange={(e) => setCity(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" value={city} onChange={(e) => setCity(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                       <div>
                         <label className="block text-xs text-neutral-400 mb-1">Bairro</label>
-                        <input type="text" value={neighborhood} onChange={(e) => setNeighborhood(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" value={neighborhood} onChange={(e) => setNeighborhood(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                       <div className="sm:col-span-2">
                         <label className="block text-xs text-neutral-400 mb-1">Endereço</label>
-                        <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white" />
+                        <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                     </div>
 
                     <button type="submit" disabled={authLoading} className="w-full bg-lime-400 hover:bg-lime-300 text-black font-extrabold text-sm py-3.5 rounded-xl transition">
-                      {authLoading ? 'A guardar...' : 'Salvar Alterações'}
+                      {authLoading ? 'Salvando...' : 'Salvar Alterações'}
                     </button>
                   </form>
+                </section>
+
+                {/* Atalhos e preferências agrupados de forma discreta no fim do perfil */}
+                <section className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 space-y-3">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-400">
+                    Preferências do Aplicativo
+                  </h3>
+                  <div className="flex items-center justify-between gap-3 py-1">
+                    <div>
+                      <p className="text-xs font-bold text-white">Atalho na Tela Inicial</p>
+                      <p className="text-[11px] text-neutral-400">Fixe o TurnLevel na tela do celular</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowInstallGuide(true)}
+                      className="bg-neutral-900 hover:bg-neutral-800 text-lime-400 border border-neutral-700 font-bold text-xs px-3 py-2 rounded-xl transition shrink-0"
+                    >
+                      Ver Guia
+                    </button>
+                  </div>
+
+                  {!pushEnabled && (
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-neutral-800/80">
+                      <div>
+                        <p className="text-xs font-bold text-white">Notificações Push</p>
+                        <p className="text-[11px] text-neutral-400">
+                          {activeRole === 'company'
+                            ? 'Alertas instantâneos de novos candidatos'
+                            : 'Alertas de turnos no raio de 20 km'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleActivatePushNotifications}
+                        disabled={pushLoading}
+                        className="bg-neutral-900 hover:bg-neutral-800 text-lime-400 border border-neutral-700 font-bold text-xs px-3 py-2 rounded-xl transition shrink-0"
+                      >
+                        {pushLoading ? 'Ativando...' : 'Ativar'}
+                      </button>
+                    </div>
+                  )}
                 </section>
 
                 {renderLegalFooter()}
@@ -2868,7 +2881,7 @@ export default function App() {
                   <div>
                     <h3 className="font-extrabold text-black text-base">{selectedShiftModal.company?.full_name || 'Empresa'}</h3>
                     <p className="text-xs font-extrabold text-amber-600">
-                      {compRep.avg ? `★ ${compRep.avg} • ${compRep.count} avaliações` : 'Empresa recém-cadastrada'}
+                      {compRep.avg ? `★ ${compRep.avg} • ${compRep.count} avaliações` : 'Empresa verificada'}
                     </p>
                     <p className="text-xs text-neutral-500">CNPJ: {maskDocument(selectedShiftModal.company?.cnpj, 'cnpj')}</p>
                   </div>
@@ -3069,7 +3082,7 @@ export default function App() {
                     required
                     value={editingShift.title}
                     onChange={(e) => setEditingShift({ ...editingShift, title: e.target.value })}
-                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                   />
                 </div>
 
@@ -3078,7 +3091,7 @@ export default function App() {
                   <select
                     value={editingShift.vacancies}
                     onChange={(e) => setEditingShift({ ...editingShift, vacancies: e.target.value })}
-                    className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white"
+                    className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white"
                   >
                     {[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].map((v) => (
                       <option key={v} value={v}>{v} vagas</option>
@@ -3093,7 +3106,7 @@ export default function App() {
                       <select
                         value={editingShift.employment_type}
                         onChange={(e) => setEditingShift({ ...editingShift, employment_type: e.target.value })}
-                        className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white"
+                        className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white"
                       >
                         <option value="CLT / Efetivo">CLT / Efetivo</option>
                         <option value="Temporário">Temporário</option>
@@ -3108,7 +3121,7 @@ export default function App() {
                       <select
                         value={editingShift.work_schedule}
                         onChange={(e) => setEditingShift({ ...editingShift, work_schedule: e.target.value })}
-                        className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white"
+                        className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white"
                       >
                         <option value="Segunda a Sexta">Segunda a Sexta</option>
                         <option value="Segunda a Sábado">Segunda a Sábado</option>
@@ -3132,7 +3145,7 @@ export default function App() {
                             shift_hours: formatShiftHoursMask(e.target.value)
                           })
                         }
-                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                       />
                     </div>
 
@@ -3146,12 +3159,12 @@ export default function App() {
                           placeholder="2000 ou 2000,00"
                           value={editingShift.pay_rate}
                           onChange={(e) => setEditingShift({ ...editingShift, pay_rate: e.target.value })}
-                          className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                          className="flex-1 bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                         />
                         <select
                           value={editingShift.salary_period}
                           onChange={(e) => setEditingShift({ ...editingShift, salary_period: e.target.value })}
-                          className="w-28 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-xs font-bold text-white"
+                          className="w-28 bg-[#050505] border border-neutral-800 rounded-xl px-2 py-2.5 text-base font-bold text-white"
                         >
                           <option value="/ mês">/ mês</option>
                           <option value="/ quinzena">/ quinzena</option>
@@ -3168,7 +3181,7 @@ export default function App() {
                       <select
                         value={editingShift.workload}
                         onChange={(e) => setEditingShift({ ...editingShift, workload: e.target.value })}
-                        className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white"
+                        className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white"
                       >
                         <option value="4 horas">4 horas</option>
                         <option value="6 horas">6 horas</option>
@@ -3191,7 +3204,7 @@ export default function App() {
                             shift_hours: formatShiftHoursMask(e.target.value)
                           })
                         }
-                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                       />
                     </div>
 
@@ -3204,7 +3217,7 @@ export default function App() {
                         placeholder="120 ou 120,00"
                         value={editingShift.pay_rate}
                         onChange={(e) => setEditingShift({ ...editingShift, pay_rate: e.target.value })}
-                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                       />
                     </div>
 
@@ -3215,7 +3228,7 @@ export default function App() {
                         required
                         value={editingShift.shift_date}
                         onChange={(e) => setEditingShift({ ...editingShift, shift_date: e.target.value })}
-                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                        className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                       />
                     </div>
                   </>
@@ -3226,7 +3239,7 @@ export default function App() {
                   <select
                     value={editingShift.status}
                     onChange={(e) => setEditingShift({ ...editingShift, status: e.target.value })}
-                    className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white"
+                    className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white"
                   >
                     <option value="open">Aberto</option>
                     <option value="filled">Preenchido</option>
@@ -3238,7 +3251,7 @@ export default function App() {
                   <select
                     value={editingShift.vehicle_required}
                     onChange={(e) => setEditingShift({ ...editingShift, vehicle_required: e.target.value })}
-                    className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white"
+                    className="w-full bg-[#050505] border border-neutral-800 rounded-xl px-3 py-2.5 text-base text-white"
                   >
                     <option value="Não exige veículo">Não exige veículo</option>
                     <option value="Moto própria obrigatória">Moto própria obrigatória</option>
@@ -3254,7 +3267,7 @@ export default function App() {
                     required
                     value={editingShift.shift_neighborhood}
                     onChange={(e) => setEditingShift({ ...editingShift, shift_neighborhood: e.target.value })}
-                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                   />
                 </div>
 
@@ -3265,7 +3278,7 @@ export default function App() {
                     required
                     value={editingShift.shift_street}
                     onChange={(e) => setEditingShift({ ...editingShift, shift_street: e.target.value })}
-                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                   />
                 </div>
 
@@ -3275,7 +3288,7 @@ export default function App() {
                     type="text"
                     value={editingShift.requirements}
                     onChange={(e) => setEditingShift({ ...editingShift, requirements: e.target.value })}
-                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-sm text-white"
+                    className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                   />
                 </div>
 
@@ -3334,7 +3347,7 @@ export default function App() {
                   placeholder="Pontualidade, pagamento em dia, ambiente de trabalho..."
                   value={reviewComment}
                   onChange={(e) => setReviewComment(e.target.value)}
-                  className="w-full bg-neutral-100 border border-neutral-300 rounded-2xl p-3 text-xs text-black outline-none focus:border-black"
+                  className="w-full bg-neutral-100 border border-neutral-300 rounded-2xl p-3 text-base text-black outline-none focus:border-black"
                 />
               </div>
               <button
@@ -3354,31 +3367,69 @@ export default function App() {
       {renderInstallGuideModal()}
       {renderLegalModal()}
 
-      <nav className="fixed bottom-0 inset-x-0 bg-[#050505] border-t border-neutral-900 px-3 py-2.5 z-20">
-        <div className="max-w-lg mx-auto grid grid-cols-4 gap-1.5">
+      {/* Barra inferior com maior contraste, ícones e destaque claro */}
+      <nav className="fixed bottom-0 inset-x-0 bg-[#0d0d0d]/95 backdrop-blur-md border-t border-neutral-800 px-3 pt-2 pb-3 z-20">
+        <div className="max-w-lg mx-auto grid grid-cols-4 gap-2">
           <button
             onClick={() => { setActiveTab('shifts'); setPublishType('shift') }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'shifts' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition ${
+              activeTab === 'shifts'
+                ? 'bg-lime-400 text-black font-extrabold shadow-[0_0_20px_rgba(163,230,53,0.3)]'
+                : 'bg-neutral-900/90 text-neutral-200 hover:bg-neutral-800 border border-neutral-800 font-bold'
+            }`}
           >
-            Turnos
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" className="w-4 h-4">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <span className="text-[11px] leading-none">Turnos</span>
           </button>
+
           <button
             onClick={() => { setActiveTab('jobs'); setPublishType('job') }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'jobs' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition ${
+              activeTab === 'jobs'
+                ? 'bg-lime-400 text-black font-extrabold shadow-[0_0_20px_rgba(163,230,53,0.3)]'
+                : 'bg-neutral-900/90 text-neutral-200 hover:bg-neutral-800 border border-neutral-800 font-bold'
+            }`}
           >
-            Vagas
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" className="w-4 h-4">
+              <rect x="3" y="7" width="18" height="13" rx="2" />
+              <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+            <span className="text-[11px] leading-none">Vagas</span>
           </button>
+
           <button
             onClick={() => { setActiveTab('applications'); fetchApplications(profile); fetchAllReviews() }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'applications' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition relative ${
+              activeTab === 'applications'
+                ? 'bg-lime-400 text-black font-extrabold shadow-[0_0_20px_rgba(163,230,53,0.3)]'
+                : 'bg-neutral-900/90 text-neutral-200 hover:bg-neutral-800 border border-neutral-800 font-bold'
+            }`}
           >
-            {activeRole === 'company' ? 'Candidatos' : 'Candidaturas'}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" className="w-4 h-4">
+              <path d="M9 11l3 3L22 4" />
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+            <span className="text-[11px] leading-none">
+              {activeRole === 'company' ? 'Candidatos' : 'Candidaturas'}
+            </span>
           </button>
+
           <button
             onClick={() => { setActiveTab('profile'); fetchAllReviews() }}
-            className={`py-2.5 rounded-2xl text-xs font-extrabold transition ${activeTab === 'profile' ? 'bg-lime-400 text-black' : 'text-neutral-400 hover:text-white'}`}
+            className={`py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition ${
+              activeTab === 'profile'
+                ? 'bg-lime-400 text-black font-extrabold shadow-[0_0_20px_rgba(163,230,53,0.3)]'
+                : 'bg-neutral-900/90 text-neutral-200 hover:bg-neutral-800 border border-neutral-800 font-bold'
+            }`}
           >
-            Perfil
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" className="w-4 h-4">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span className="text-[11px] leading-none">Perfil</span>
           </button>
         </div>
       </nav>
