@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from './supabaseClient'
+import { SplashScreen } from './components/SplashScreen'
 
 const VAPID_PUBLIC_KEY =
   'BKVSS2H3oGVbJKXVePdGR8R6pB_oTDV-XkP14Q_OnTVh5UU01G_e_9RcFXnDBDQP1o-ev29WksUG5wOJSN2PMxQ'
@@ -1543,6 +1544,7 @@ export default function App() {
   if (!session) {
     return (
       <div className="min-h-screen bg-[#050505] text-white flex flex-col justify-between p-4 sm:p-6 relative overflow-x-hidden">
+        <SplashScreen />
         <style>{`
           @keyframes floatSlow {
             0%, 100% { transform: translateY(0px) rotate(0deg); }
@@ -1974,6 +1976,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#050505] text-white pb-28 overflow-x-hidden">
+      <SplashScreen />
       <header className="bg-[#050505]/95 backdrop-blur-md border-b border-neutral-900 sticky top-0 z-10 px-4 py-3.5">
         <div className="max-w-4xl mx-auto flex justify-between items-center gap-2">
           <TurnLevelLogo size="md" />
@@ -2043,7 +2046,6 @@ export default function App() {
           <p className="text-sm text-neutral-400 text-center py-10">Carregando dados...</p>
         ) : (
           <>
-            {/* Banner compacto exibido apenas fora da aba Perfil para evitar duplicidade */}
             {activeRole === 'worker' && activeTab !== 'profile' && (
               <div className="bg-[#111111] border border-lime-400/35 rounded-2xl p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -2815,7 +2817,6 @@ export default function App() {
                   </form>
                 </section>
 
-                {/* Atalhos e preferências agrupados de forma discreta no fim do perfil */}
                 <section className="bg-[#111111] border border-neutral-800 rounded-3xl p-5 space-y-3">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-400">
                     Preferências do Aplicativo
@@ -3367,7 +3368,6 @@ export default function App() {
       {renderInstallGuideModal()}
       {renderLegalModal()}
 
-      {/* Barra inferior com maior contraste, ícones e destaque claro */}
       <nav className="fixed bottom-0 inset-x-0 bg-[#0d0d0d]/95 backdrop-blur-md border-t border-neutral-800 px-3 pt-2 pb-3 z-20">
         <div className="max-w-lg mx-auto grid grid-cols-4 gap-2">
           <button
