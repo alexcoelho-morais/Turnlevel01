@@ -7,7 +7,7 @@ const VAPID_PUBLIC_KEY =
 
 const TEST_MASTER_EMAILS = ['turnlevelteste@gmail.com']
 
-const APPMAX_CHECKOUT_BASE_URL = 'https://pay.finaliza.shop/pl/ec0d9a81c3'
+const APPMAX_CHECKOUT_BASE_URL = 'https://pay.finaliza.shop/pl/34f4694383'
 const PASS_PRICE_LABEL = 'R$ 9,47'
 
 function isWorkerPassActive(passExpiresAt) {
