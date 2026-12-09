@@ -1683,7 +1683,7 @@ export default function App() {
                       </div>
                       <div className="space-y-0.5">
                         <div className="text-sm font-extrabold text-white group-hover:text-lime-400 transition">Sou Empresa / Contratante</div>
-                        <div className="text-xs text-neutral-400">Publique turnos ou vagas (com CPF ou CNPJ)</div>
+                        <div className="text-xs text-neutral-400">Publique turnos ou vagas de contratação</div>
                       </div>
                     </div>
                     <span className="text-lime-400 text-lg font-bold group-hover:translate-x-1 transition-transform">→</span>
@@ -1744,7 +1744,7 @@ export default function App() {
                   <div className="space-y-2.5 text-xs text-neutral-300">
                     <div className="flex items-start gap-2.5 bg-[#050505] p-3 rounded-2xl border border-neutral-800/70">
                       <span className="w-5 h-5 rounded-full bg-white text-black font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-                      <p><strong>Publique Turno ou Vaga:</strong> cadastre com CPF ou CNPJ e escolha se precisa cobrir um turno específico ou contratar para vaga fixa.</p>
+                      <p><strong>Publique Turno ou Vaga:</strong> escolha se precisa cobrir um turno específico ou contratar para vaga fixa.</p>
                     </div>
                     <div className="flex items-start gap-2.5 bg-[#050505] p-3 rounded-2xl border border-neutral-800/70">
                       <span className="w-5 h-5 rounded-full bg-white text-black font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
