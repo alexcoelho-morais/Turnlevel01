@@ -77,18 +77,6 @@ function formatCpfMask(rawValue) {
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`
 }
 
-function maskDocument(doc, type = 'cpf') {
-  const digits = (doc || '').replace(/\D/g, '')
-  if (!digits) return 'Verificado'
-  if (type === 'cnpj' && digits.length === 14) {
-    return `**.***.${digits.slice(5, 8)}/${digits.slice(8, 12)}-**`
-  }
-  if (digits.length >= 11) {
-    return `***.***.${digits.slice(6, 9)}-**`
-  }
-  return 'Verificado'
-}
-
 function formatCnpjMask(rawValue) {
   const digits = (rawValue || '').replace(/\D/g, '').slice(0, 14)
   if (digits.length <= 2) return digits
@@ -98,6 +86,36 @@ function formatCnpjMask(rawValue) {
     return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8)}`
   }
   return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`
+}
+
+function formatCpfOrCnpjMask(rawValue) {
+  const digits = (rawValue || '').replace(/\D/g, '')
+  if (digits.length <= 11) {
+    return formatCpfMask(digits)
+  }
+  return formatCnpjMask(digits)
+}
+
+function isValidCpf(rawCpf) {
+  const digits = (rawCpf || '').replace(/\D/g, '')
+  if (digits.length !== 11) return false
+  if (/^(\d)\1{10}$/.test(digits)) return false
+
+  let sum1 = 0
+  for (let i = 0; i < 9; i++) {
+    sum1 += Number(digits[i]) * (10 - i)
+  }
+  const rem1 = sum1 % 11
+  const digit1 = rem1 < 2 ? 0 : 11 - rem1
+  if (digit1 !== Number(digits[9])) return false
+
+  let sum2 = 0
+  for (let i = 0; i < 10; i++) {
+    sum2 += Number(digits[i]) * (11 - i)
+  }
+  const rem2 = sum2 % 11
+  const digit2 = rem2 < 2 ? 0 : 11 - rem2
+  return digit2 === Number(digits[10])
 }
 
 function isValidCnpj(rawCnpj) {
@@ -121,6 +139,25 @@ function isValidCnpj(rawCnpj) {
 
   const digit2 = calcDigit(cnpjDigits.slice(0, 13), weights2)
   return digit2 === Number(cnpjDigits[13])
+}
+
+function isValidCpfOrCnpj(rawDoc) {
+  const digits = (rawDoc || '').replace(/\D/g, '')
+  if (digits.length === 11) return isValidCpf(digits)
+  if (digits.length === 14) return isValidCnpj(digits)
+  return false
+}
+
+function maskDocument(doc, type = 'cpf') {
+  const digits = (doc || '').replace(/\D/g, '')
+  if (!digits) return 'Verificado'
+  if (type === 'cnpj' && digits.length === 14) {
+    return `**.***.${digits.slice(5, 8)}/${digits.slice(8, 12)}-**`
+  }
+  if (digits.length >= 11) {
+    return `***.***.${digits.slice(6, 9)}-**`
+  }
+  return 'Verificado'
 }
 
 async function geocodeAddressText(street, neighborhood, city, stateUf) {
@@ -512,9 +549,10 @@ export default function App() {
     setPhone(prof.phone || '')
     setBio(prof.bio || '')
     setAvatarPreview(prof.avatar_url || '')
-    setCnpj(prof.cnpj ? formatCnpjMask(prof.cnpj) : '')
+    const rawCompanyDoc = prof.cnpj || prof.cpf || ''
+    setCnpj(rawCompanyDoc ? formatCpfOrCnpjMask(rawCompanyDoc) : '')
     setSector(prof.sector || '')
-    setCpf(prof.cpf || '')
+    setCpf(prof.cpf ? formatCpfMask(prof.cpf) : '')
     setAge(prof.age ? String(prof.age) : '20')
     setMaxDistance(prof.max_distance || 'Até 10 km')
 
@@ -640,8 +678,8 @@ export default function App() {
   function handleAdvanceFromStep2(e) {
     e.preventDefault()
     setAuthError('')
-    if (role === 'company' && !isValidCnpj(cnpj)) {
-      setAuthError('Informe um CNPJ válido (14 dígitos e dígitos verificadores corretos).')
+    if (role === 'company' && !isValidCpfOrCnpj(cnpj)) {
+      setAuthError('Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.')
       return
     }
     setSignupStep(3)
@@ -652,8 +690,12 @@ export default function App() {
     setAuthLoading(true)
     setAuthError('')
 
-    if (role === 'company' && !isValidCnpj(cnpj)) {
-      setAuthError('CNPJ inválido. Verifique os números informados antes de concluir.')
+    const companyDocDigits = (cnpj || '').replace(/\D/g, '')
+    const isCompanyCnpj = companyDocDigits.length === 14
+    const isCompanyCpf = companyDocDigits.length === 11
+
+    if (role === 'company' && !isValidCpfOrCnpj(cnpj)) {
+      setAuthError('CPF ou CNPJ inválido. Verifique os números informados antes de concluir.')
       setAuthLoading(false)
       return
     }
@@ -693,9 +735,9 @@ export default function App() {
         whatsapp_e164: whatsappE164,
         bio,
         avatar_url: uploadedUrl,
-        cnpj: role === 'company' ? cnpj : null,
+        cnpj: role === 'company' ? (isCompanyCnpj ? cnpj : null) : null,
         sector: role === 'company' ? sector : null,
-        cpf: role === 'worker' ? cpf : null,
+        cpf: role === 'worker' ? cpf : role === 'company' && isCompanyCpf ? cnpj : null,
         age: role === 'worker' && age ? parseInt(age, 10) : null,
         skills: role === 'worker' ? finalSkills : null,
         max_distance: role === 'worker' ? maxDistance : null,
@@ -727,8 +769,12 @@ export default function App() {
     if (!session) return
     const currentRole = activeRole
 
-    if (currentRole === 'company' && !isMasterTester && !isValidCnpj(cnpj)) {
-      alert('CNPJ inválido. Digite um CNPJ válido para salvar.')
+    const companyDocDigits = (cnpj || '').replace(/\D/g, '')
+    const isCompanyCnpj = companyDocDigits.length === 14
+    const isCompanyCpf = companyDocDigits.length === 11
+
+    if (currentRole === 'company' && !isMasterTester && !isValidCpfOrCnpj(cnpj)) {
+      alert('CPF ou CNPJ inválido. Digite um CPF ou CNPJ válido para salvar.')
       return
     }
 
@@ -755,9 +801,9 @@ export default function App() {
       whatsapp_e164: whatsappE164,
       bio,
       avatar_url: uploadedUrl,
-      cnpj: currentRole === 'company' ? cnpj : null,
+      cnpj: currentRole === 'company' ? (isCompanyCnpj ? cnpj : null) : null,
       sector: currentRole === 'company' ? sector : null,
-      cpf: currentRole === 'worker' ? cpf : null,
+      cpf: currentRole === 'worker' ? cpf : currentRole === 'company' && isCompanyCpf ? cnpj : null,
       age: currentRole === 'worker' && age ? parseInt(age, 10) : null,
       skills: currentRole === 'worker' ? finalSkills : null,
       max_distance: currentRole === 'worker' ? maxDistance : null,
@@ -810,7 +856,7 @@ export default function App() {
       .select(`
         *,
         company:profiles!shifts_company_id_fkey (
-          id, full_name, avatar_url, sector, bio, phone_ddd, phone, city, state, neighborhood, address, cnpj
+          id, full_name, avatar_url, sector, bio, phone_ddd, phone, city, state, neighborhood, address, cnpj, cpf
         )
       `)
       .order('created_at', { ascending: false })
@@ -848,7 +894,7 @@ export default function App() {
           *,
           shift:shifts (
             *,
-            company:profiles!shifts_company_id_fkey (id, full_name, city, neighborhood, avatar_url, bio, phone_ddd, phone, sector, cnpj)
+            company:profiles!shifts_company_id_fkey (id, full_name, city, neighborhood, avatar_url, bio, phone_ddd, phone, sector, cnpj, cpf)
           )
         `)
         .eq('worker_id', currentProfile.id)
@@ -1506,7 +1552,7 @@ export default function App() {
           {isTerms ? (
             <div className="space-y-3 text-xs text-neutral-300 leading-relaxed">
               <p>
-                O <strong className="text-white">TurnLevel</strong> conecta empresas com demanda de turnos pontuais e vagas de trabalho a profissionais disponíveis na região.
+                O <strong className="text-white">TurnLevel</strong> conecta empresas e contratantes com demanda de turnos pontuais e vagas de trabalho a profissionais disponíveis na região.
               </p>
               <p>
                 A definição de valores, salários, horários, benefícios e condições operacionais é de responsabilidade direta das partes envolvidas.
@@ -1636,8 +1682,8 @@ export default function App() {
                         </svg>
                       </div>
                       <div className="space-y-0.5">
-                        <div className="text-sm font-extrabold text-white group-hover:text-lime-400 transition">Sou Empresa</div>
-                        <div className="text-xs text-neutral-400">Publique turnos ou vagas de contratação</div>
+                        <div className="text-sm font-extrabold text-white group-hover:text-lime-400 transition">Sou Empresa / Contratante</div>
+                        <div className="text-xs text-neutral-400">Publique turnos ou vagas (com CPF ou CNPJ)</div>
                       </div>
                     </div>
                     <span className="text-lime-400 text-lg font-bold group-hover:translate-x-1 transition-transform">→</span>
@@ -1698,7 +1744,7 @@ export default function App() {
                   <div className="space-y-2.5 text-xs text-neutral-300">
                     <div className="flex items-start gap-2.5 bg-[#050505] p-3 rounded-2xl border border-neutral-800/70">
                       <span className="w-5 h-5 rounded-full bg-white text-black font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-                      <p><strong>Publique Turno ou Vaga:</strong> escolha se precisa cobrir um turno específico ou contratar para vaga fixa.</p>
+                      <p><strong>Publique Turno ou Vaga:</strong> cadastre com CPF ou CNPJ e escolha se precisa cobrir um turno específico ou contratar para vaga fixa.</p>
                     </div>
                     <div className="flex items-start gap-2.5 bg-[#050505] p-3 rounded-2xl border border-neutral-800/70">
                       <span className="w-5 h-5 rounded-full bg-white text-black font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
@@ -1776,7 +1822,7 @@ export default function App() {
             <div className="bg-[#111111] border border-neutral-800 rounded-3xl p-6">
               <div className="flex items-center justify-between mb-5">
                 <div>
-                  <h2 className="text-base font-bold text-white">Cadastro ({role === 'company' ? 'Empresa' : 'Trabalhador'})</h2>
+                  <h2 className="text-base font-bold text-white">Cadastro ({role === 'company' ? 'Empresa / Contratante' : 'Trabalhador'})</h2>
                   <p className="text-[11px] text-neutral-400">Etapa {signupStep} de 3</p>
                 </div>
                 <button type="button" onClick={() => setAuthView('welcome')} className="text-xs text-neutral-400 hover:text-white">Cancelar</button>
@@ -1826,7 +1872,7 @@ export default function App() {
                       </label>
                     </div>
                     <div className="flex-1">
-                      <p className="text-xs font-bold text-white mb-0.5">{role === 'company' ? 'Logotipo da Empresa' : 'Sua Foto de Perfil'}</p>
+                      <p className="text-xs font-bold text-white mb-0.5">{role === 'company' ? 'Logo ou Foto de Perfil' : 'Sua Foto de Perfil'}</p>
                       <label className="inline-block text-xs font-extrabold text-lime-400 cursor-pointer hover:underline">
                         Toque para selecionar imagem...
                         <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if(f){ setAvatarFile(f); setAvatarPreview(URL.createObjectURL(f)); } }} className="hidden" />
@@ -1835,21 +1881,21 @@ export default function App() {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-neutral-400 mb-1">{role === 'company' ? 'Nome da Empresa' : 'Nome Completo'}</label>
+                    <label className="block text-xs text-neutral-400 mb-1">{role === 'company' ? 'Nome da Empresa ou Contratante' : 'Nome Completo'}</label>
                     <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                   </div>
 
                   {role === 'company' ? (
                     <>
                       <div>
-                        <label className="block text-xs text-neutral-400 mb-1">CNPJ Válido</label>
+                        <label className="block text-xs text-neutral-400 mb-1">CPF ou CNPJ Válido</label>
                         <input
                           type="text"
                           inputMode="numeric"
                           required
-                          placeholder="00.000.000/0001-00"
+                          placeholder="000.000.000-00 ou 00.000.000/0001-00"
                           value={cnpj}
-                          onChange={(e) => { setCnpj(formatCnpjMask(e.target.value)); setAuthError('') }}
+                          onChange={(e) => { setCnpj(formatCpfOrCnpjMask(e.target.value)); setAuthError('') }}
                           className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white"
                         />
                       </div>
@@ -1863,8 +1909,8 @@ export default function App() {
                         </div>
                       </div>
                       <div>
-                        <label className="block text-xs text-neutral-400 mb-1">Sobre a empresa</label>
-                        <textarea rows={2} required placeholder="Ramo de atuação, ambiente..." value={bio} onChange={(e) => setBio(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
+                        <label className="block text-xs text-neutral-400 mb-1">Sobre a empresa ou serviço</label>
+                        <textarea rows={2} required placeholder="Ramo de atuação, ambiente ou tipo de serviço..." value={bio} onChange={(e) => setBio(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                       </div>
                     </>
                   ) : (
@@ -2739,15 +2785,15 @@ export default function App() {
                       {activeRole === 'company' ? (
                         <>
                           <div>
-                            <label className="block text-xs text-neutral-400 mb-1">CNPJ Válido</label>
-                            <input type="text" inputMode="numeric" value={cnpj} onChange={(e) => setCnpj(formatCnpjMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
+                            <label className="block text-xs text-neutral-400 mb-1">CPF ou CNPJ Válido</label>
+                            <input type="text" inputMode="numeric" value={cnpj} onChange={(e) => setCnpj(formatCpfOrCnpjMask(e.target.value))} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                           <div>
                             <label className="block text-xs text-neutral-400 mb-1">Setor</label>
                             <input type="text" value={sector} onChange={(e) => setSector(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                           <div className="sm:col-span-2">
-                            <label className="block text-xs text-neutral-400 mb-1">Sobre a empresa</label>
+                            <label className="block text-xs text-neutral-400 mb-1">Sobre a empresa ou serviço</label>
                             <textarea rows={2} value={bio} onChange={(e) => setBio(e.target.value)} className="w-full bg-[#050505] border border-neutral-800 focus:border-lime-400 outline-none rounded-xl px-3 py-2.5 text-base text-white" />
                           </div>
                         </>
@@ -2867,6 +2913,12 @@ export default function App() {
       {selectedShiftModal && (() => {
         const compRep = getReputationStats(selectedShiftModal.company?.id)
         const modalIsJob = (selectedShiftModal.post_type || 'shift') === 'job'
+        const hasCompanyCnpj = Boolean(selectedShiftModal.company?.cnpj)
+        const docLabel = hasCompanyCnpj ? 'CNPJ' : 'CPF'
+        const docValue = hasCompanyCnpj
+          ? maskDocument(selectedShiftModal.company?.cnpj, 'cnpj')
+          : maskDocument(selectedShiftModal.company?.cpf, 'cpf')
+
         return (
           <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4" onClick={() => setSelectedShiftModal(null)}>
             <div className="bg-white text-black rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -2882,9 +2934,9 @@ export default function App() {
                   <div>
                     <h3 className="font-extrabold text-black text-base">{selectedShiftModal.company?.full_name || 'Empresa'}</h3>
                     <p className="text-xs font-extrabold text-amber-600">
-                      {compRep.avg ? `★ ${compRep.avg} • ${compRep.count} avaliações` : 'Empresa verificada'}
+                      {compRep.avg ? `★ ${compRep.avg} • ${compRep.count} avaliações` : 'Contratante verificado'}
                     </p>
-                    <p className="text-xs text-neutral-500">CNPJ: {maskDocument(selectedShiftModal.company?.cnpj, 'cnpj')}</p>
+                    <p className="text-xs text-neutral-500">{docLabel}: {docValue}</p>
                   </div>
                 </div>
                 <button onClick={() => setSelectedShiftModal(null)} className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-black font-bold flex items-center justify-center">✕</button>
@@ -2892,7 +2944,7 @@ export default function App() {
 
               {selectedShiftModal.company?.bio && (
                 <div className="bg-neutral-100 p-3.5 rounded-2xl">
-                  <p className="text-[11px] text-neutral-500 font-bold uppercase mb-1">Sobre a empresa</p>
+                  <p className="text-[11px] text-neutral-500 font-bold uppercase mb-1">Sobre a empresa ou contratante</p>
                   <p className="text-xs text-neutral-800">{selectedShiftModal.company.bio}</p>
                 </div>
               )}
@@ -2902,7 +2954,7 @@ export default function App() {
                   <p className="text-[11px] font-extrabold text-amber-900 uppercase">Avaliações de Trabalhadores</p>
                   {compRep.reviews.slice(0, 2).map((rev) => (
                     <div key={rev.id} className="text-xs text-neutral-800">
-                      <span className="font-bold text-amber-700">{'★'.repeat(rev.rating)}:</span> "{rev.comment || 'Ótima empresa para trabalhar.'}"
+                      <span className="font-bold text-amber-700">{'★'.repeat(rev.rating)}:</span> "{rev.comment || 'Ótima experiência.'}"
                     </div>
                   ))}
                 </div>
